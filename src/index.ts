@@ -9,6 +9,7 @@ import { requestContext } from './middleware/requestContext';
 import { requestLogger } from './middleware/requestLogger';
 import { createAccountPageRouter } from './routes/accountPage';
 import { createAdminRouter } from './routes/admin';
+import { createAppConfigRouter } from './routes/appConfig';
 import { createAuthRouter } from './routes/auth';
 import { createClientLogRouter } from './routes/clientLogs';
 import { createLeaderboardRouter } from './routes/leaderboard';
@@ -74,6 +75,8 @@ export function createApp(): express.Express {
   mount(`${API}/social`, createSocialRouter(), 'social');
   mount(`${API}/tournament`, createTournamentRouter(), 'tournament');
   mount(`${API}/dm`, createDirectMessageRouter(), 'directMessages');
+  // Settings read at launch (which ad network): no token, the same for everyone.
+  mount(`${API}/config`, createAppConfigRouter(), 'appConfig');
   mount(`${API}/admin`, createAdminRouter(), 'admin');
   // The account deletion page (Google Play's "Delete account URL"): https://<host>/account/delete
   mount('/account', createAccountPageRouter(), 'accountPage');

@@ -56,6 +56,7 @@ export const col = {
   friends: () => db.collection(config.collections.friends),
   reports: () => db.collection(config.collections.reports),
   blocks: () => db.collection(config.collections.blocks),
+  appConfig: () => db.collection(config.collections.appConfig),
 };
 
 /** A cheap read that proves the credentials and the database work (used by /health/deep). */

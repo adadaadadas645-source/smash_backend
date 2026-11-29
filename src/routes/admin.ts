@@ -4,6 +4,7 @@ import { requireAdmin } from '../middleware/auth';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
 import { limits } from '../middleware/rateLimits';
 import { col } from '../firebase';
+import { adsConfigService, adsPlatform, adsProvider, allowedProviders } from '../services/adsConfigService';
 import { leaderboardService } from '../services/leaderboardService';
 import { dbLog } from '../services/logStore';
 import { playerService } from '../services/playerService';
@@ -27,12 +28,34 @@ import { safeForLog } from '../utils/safeLog';
  * POST   /admin/players/:playerId/unhide       a hidden board row shown again (strikes cleared)
  * POST   /admin/backfill/names           the name search's lowercase name on older leaderboard rows
  * POST   /admin/backfill/team-scores     every team's score recounted (hidden members 0), sample teams set open
+ * GET    /admin/config/ads               which ad network each platform uses, and what each may use
+ * PUT    /admin/config/ads/android       { provider: "levelplay" | "admob" }  (the games see it within a minute)
+ * PUT    /admin/config/ads/ios           { provider: "levelplay" }  (AdMob not set up for iOS yet)
  */
 const plain = (d: FirebaseFirestore.DocumentSnapshot) => ({ id: d.id, ...(safeForLog(d.data()) as object) });
 
 export function createAdminRouter(): Router {
   const router = Router();
   router.use(limits.admin, requireAdmin);
+
+  router.get(
+    '/config/ads',
+    asyncRoute(async (_req, res) => {
+      const [android, ios] = await Promise.all([adsConfigService.get('android'), adsConfigService.get('ios')]);
+      res.json({ success: true, android, ios, allowed: allowedProviders });
+    }),
+  );
+
+  router.put(
+    '/config/ads/:platform',
+    asyncRoute(async (req, res) => {
+      const platform = adsPlatform.parse(req.params.platform);
+      const { provider } = z.object({ provider: adsProvider }).strict().parse(req.body);
+      if (!(await adsConfigService.set(platform, provider))) throw new AppError(400, 'provider_not_allowed_on_platform');
+      logBusinessEvent('ads_provider_changed', { platform, provider });
+      res.json({ success: true, platform, provider: await adsConfigService.get(platform) });
+    }),
+  );
 
   router.get(
     '/players/by-name',

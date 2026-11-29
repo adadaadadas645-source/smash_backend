@@ -67,6 +67,16 @@ const schema = z.object({
   LOG_REQUESTS_TO_DB: bool(true),
   /** Days a log row is kept (Firestore TTL policy on expireAt). */
   LOG_RETENTION_DAYS: int(30),
+
+  /**
+   * Which ad network the game uses, per platform, when kingdom_config/ads says nothing:
+   * "levelplay" (Unity LevelPlay's mediation, as before) or "admob" (Google AdMob alone).
+   * The Firestore documents win (kingdom_config/ads_android, ads_ios); they are changed without a
+   * deploy (PUT /admin/config/ads/:platform).
+   */
+  ADS_PROVIDER_ANDROID: z.enum(['levelplay', 'admob']).default('levelplay'),
+  /** iOS: "levelplay" only for now (no AdMob ad units for the iOS app). */
+  ADS_PROVIDER_IOS: z.enum(['levelplay', 'admob']).default('levelplay'),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -117,6 +127,12 @@ export const config = {
     reports: `${env.COLLECTION_PREFIX}reports`,
     /** Players a player blocked: {owner}__{other} { owner, other, at }. */
     blocks: `${env.COLLECTION_PREFIX}blocks`,
+    /** Settings the game reads at launch and that are changed without a release: ads (the ad network). */
+    appConfig: `${env.COLLECTION_PREFIX}config`,
+  },
+  ads: {
+    android: env.ADS_PROVIDER_ANDROID,
+    ios: env.ADS_PROVIDER_IOS,
   },
 
   jwt: {
