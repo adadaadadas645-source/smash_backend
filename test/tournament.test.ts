@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   allowedAdd,
+  bandOf,
+  bandRange,
+  botLevel,
   botOf,
+  groupOfBand,
   botPoints,
   MAX_ADD,
   MAX_POINTS,
@@ -65,9 +69,9 @@ test('bots: the same for everyone, points only grow and stop at the end', () => 
 
 test('rank: points, then who joined first', () => {
   const r = rank([
-    { id: 'a', name: 'a', avatar: 'leo', frame: 'gold', points: 10, joinedAt: 5, bot: false },
-    { id: 'b', name: 'b', avatar: 'leo', frame: 'gold', points: 30, joinedAt: 9, bot: true },
-    { id: 'c', name: 'c', avatar: 'leo', frame: 'gold', points: 10, joinedAt: 1, bot: false },
+    { id: 'a', name: 'a', avatar: 'leo', frame: 'gold', points: 10, joinedAt: 5, bot: false, level: 1 },
+    { id: 'b', name: 'b', avatar: 'leo', frame: 'gold', points: 30, joinedAt: 9, bot: true, level: 1 },
+    { id: 'c', name: 'c', avatar: 'leo', frame: 'gold', points: 10, joinedAt: 1, bot: false, level: 1 },
   ]);
   assert.deepEqual(r.map((x) => [x.id, x.rank]), [['b', 1], ['c', 2], ['a', 3]]);
 });
@@ -99,4 +103,31 @@ test('shadowGroupOf: always negative, deterministic, never collides with real gr
   const b = botOf(w.id, g1, 0);
   assert.ok(b.name.length > 0 && b.pace >= 95);
   assert.ok(botPoints(b, w, w.endsAt) > 0);
+});
+
+test('bandOf / bandRange: near levels share a band', () => {
+  assert.equal(bandOf(1), 0);
+  assert.equal(bandOf(10), 0);
+  assert.equal(bandOf(11), 1);
+  assert.equal(bandOf(137), 4);
+  assert.equal(bandOf(5000), 7);
+  assert.equal(bandOf(0), 0);
+  assert.deepEqual(bandRange(0), [1, 10]);
+  assert.deepEqual(bandRange(4), [101, 200]);
+});
+
+test('groupOfBand: bands never share a group, five a group', () => {
+  assert.equal(groupOfBand(0, 0), 100_000);
+  assert.equal(groupOfBand(0, 4), 100_000);
+  assert.equal(groupOfBand(0, 5), 100_001);
+  assert.notEqual(groupOfBand(1, 0), groupOfBand(0, 0));
+});
+
+test('botLevel: near the group, never below 1, the same each time', () => {
+  for (let place = 0; place < 20; place++) {
+    const l = botLevel('2026-11-25T10:00Z', 100_000, place, 120);
+    assert.ok(l >= 120 - 15 && l <= 120 + 15, `${l}`);
+    assert.equal(l, botLevel('2026-11-25T10:00Z', 100_000, place, 120));
+    assert.ok(botLevel('w', 1, place, 1) >= 1);
+  }
 });

@@ -155,7 +155,7 @@ export function botPoints(bot: Bot, w: Window, at: number): number {
   return sum;
 }
 
-export type Standing = { id: string; name: string; avatar: string; frame: string; points: number; joinedAt: number; bot: boolean };
+export type Standing = { id: string; name: string; avatar: string; frame: string; points: number; joinedAt: number; bot: boolean; level: number };
 
 /** Most points first; on a tie, who got there first (joined earlier). */
 export function rank(rows: Standing[]): (Standing & { rank: number })[] {
@@ -163,6 +163,35 @@ export function rank(rows: Standing[]): (Standing & { rank: number })[] {
 }
 
 /** Deterministic negative group id isolating a shadowbanned player from all real groups (>= 0). */
+/** Level bands: players are grouped with others of a near level (upper bounds, the last open-ended). */
+export const LEVEL_BANDS = [10, 25, 50, 100, 200, 400, 800, Number.MAX_SAFE_INTEGER];
+
+/** The band a level falls in (0 for levels up to 10, ...). */
+export function bandOf(level: number): number {
+  const l = Math.max(1, Math.floor(Number.isFinite(level) ? level : 1));
+  const i = LEVEL_BANDS.findIndex((top) => l <= top);
+  return i < 0 ? LEVEL_BANDS.length - 1 : i;
+}
+
+/** A band's levels: [lowest, highest]. */
+export function bandRange(band: number): [number, number] {
+  const b = Math.max(0, Math.min(LEVEL_BANDS.length - 1, band));
+  return [b === 0 ? 1 : LEVEL_BANDS[b - 1] + 1, LEVEL_BANDS[b]];
+}
+
+/** Groups of a band are numbered apart from every other band's (and from the old, band-less ones). */
+export const BAND_GROUPS = 100_000;
+export function groupOfBand(band: number, place: number, size = GROUP_SIZE): number {
+  return (band + 1) * BAND_GROUPS + Math.floor(place / size);
+}
+
+/** A made-up player's level, near the group's (the same for everyone who looks). */
+export function botLevel(windowId: string, group: number, place: number, around: number): number {
+  const spread = Math.max(3, Math.round(around * 0.12));
+  const off = (hash(`${windowId}|${group}|${place}|lvl`) % (2 * spread + 1)) - spread;
+  return Math.max(1, Math.round(around) + off);
+}
+
 export function shadowGroupOf(windowId: string, playerId: string): number {
   return -1 - (hash(`${windowId}|${playerId}|shadow`) % 1_000_000);
 }

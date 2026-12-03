@@ -13,7 +13,8 @@ import { logBusinessEvent } from '../utils/logger';
  *
  * GET  /tournament/current                     -> { now, open, window, next, joined, points, group, prizes, result }
  *      result: the last ended window joined: { window, endedAt, place, points, prize|null, taken, top }
- * POST /tournament/join   { name?, avatar?, frame? } -> { window, group }   (409 tournament_closed)
+ * POST /tournament/join   { name?, avatar?, frame?, level? } -> { window, group }   (409 tournament_closed)
+ *      group rows: { rank, name, avatar, frame, points, level, me? }; players are grouped with others of a near level
  * POST /tournament/score  { window, points }   -> { window, points, taken, group }   (409 not_joined / tournament_closed, 429 too_soon)
  * POST /tournament/forfeit { window }          -> { window, points: 0, group }   (left a level: the points back to 0)
  * POST /tournament/claim  { window }           -> { window, place, prize }   (once; 409 nothing_to_claim / already_claimed)
@@ -21,6 +22,7 @@ import { logBusinessEvent } from '../utils/logger';
 const windowId = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
 const scoreSchema = z.object({ window: windowId, points: z.number().int().min(1).max(100000) });
 const claimSchema = z.object({ window: windowId });
+const joinSchema = profileSchema.and(z.object({ level: z.number().int().min(1).max(100000).optional() }));
 
 export function createTournamentRouter(): Router {
   const router = Router();
@@ -32,8 +34,8 @@ export function createTournamentRouter(): Router {
     '/join',
     limits.social,
     asyncRoute<PlayerRequest>(async (req, res) => {
-      const body = profileSchema.parse(req.body ?? {});
-      const r = await tournamentService.join(req.playerId, { name: body.name, avatar: body.avatar, frame: body.frame });
+      const body = joinSchema.parse(req.body ?? {});
+      const r = await tournamentService.join(req.playerId, { name: body.name, avatar: body.avatar, frame: body.frame, level: body.level });
       res.json({ success: true, ...r });
     }),
   );

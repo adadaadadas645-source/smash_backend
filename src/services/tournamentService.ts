@@ -7,9 +7,14 @@ import { leaderboardService } from './leaderboardService';
 import { playerService } from './playerService';
 import {
   allowedAdd,
+  bandOf,
+  bandRange,
+  BAND_GROUPS,
+  botLevel,
   botOf,
   botPoints,
   GRACE_MS,
+  groupOfBand,
   GROUP_SIZE,
   hash,
   JOIN_CLOSES_MS,
@@ -28,8 +33,8 @@ import {
 /**
  * The Arrow Tournament (tournamentRules: windows, groups of five, bots, prizes).
  *
- * kingdom_tournament_windows/{window}            { joined }  (places handed out: group = place / 5)
- * kingdom_tournament_entries/{window}_{playerId} { window, playerId, group, points, lastAt, joinedAt, name, avatar, frame }
+ * kingdom_tournament_windows/{window}            { joined_b{band} }  (places handed out per level band: group = groupOfBand(band, place))
+ * kingdom_tournament_entries/{window}_{playerId} { window, playerId, group, points, lastAt, joinedAt, name, avatar, frame, level }
  * kingdom_tournament_prizes/{window}_{playerId}  { window, playerId, place, prize, at }  (taken once)
  *
  * Its own collections: nothing else in the game's data is read or written but the player's
@@ -43,25 +48,61 @@ const prizes = () => db.collection(`${prefix}tournament_prizes`);
 const schedule = scheduleFromEnv();
 const groupCache = new TtlCache<Standing[]>(4_000, 2000);
 
-type Profile = { id: string; name: string; avatar: string; frame: string };
-/** Each window's pool of real players (the world board's, the hidden left out), taken once so the names stay put through it. */
-const ghostPools = new TtlCache<Profile[]>(3 * 60 * 60_000, 50);
+type Profile = { id: string; name: string; avatar: string; frame: string; level: number };
+/**
+ * Each window's pools of real players of the game for the places nobody took, one per level band
+ * (the world board's rows of that band's levels, the hidden left out), taken once so the names stay
+ * put through the window. A band with too few players reaches out to the next levels around it.
+ */
+const ghostPools = new TtlCache<Profile[]>(3 * 60 * 60_000, 200);
+const POOL_MIN = 12;
 
-async function ghostPool(windowId: string): Promise<Profile[]> {
-  return ghostPools.getOrLoad(windowId, async () => {
+async function boardRows(lo: number, hi: number): Promise<Profile[]> {
+  const snap = await col
+    .leaderboard()
+    .where('level', '>=', lo)
+    .where('level', '<=', hi)
+    .limit(80)
+    .select('name', 'avatar', 'frame', 'level', 'hidden')
+    .get();
+  return snap.docs
+    .filter((d) => !d.get('hidden') && d.get('name'))
+    .map((d) => ({ id: d.id, name: d.get('name') as string, avatar: (d.get('avatar') as string) ?? 'leo', frame: (d.get('frame') as string) ?? 'gold', level: (d.get('level') as number) ?? 1 }));
+}
+
+async function ghostPool(windowId: string, band: number): Promise<Profile[]> {
+  return ghostPools.getOrLoad(`${windowId}|${band}`, async () => {
     try {
-      const top = await leaderboardService.top();
-      return top.rows
-        .filter((r) => !r.hidden && r.name)
-        .map((r) => ({ id: r.playerId, name: r.name, avatar: r.avatar, frame: r.frame }))
-        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      let [lo, hi] = bandRange(band);
+      let rows = await boardRows(lo, hi);
+      // Too few in the band: widen it a step at a time (never past twice its width either way).
+      for (let step = 0; rows.length < POOL_MIN && step < 3; step++) {
+        const width = Math.max(10, hi - lo + 1);
+        lo = Math.max(1, lo - Math.ceil(width / 2));
+        hi = hi + Math.ceil(width / 2);
+        rows = await boardRows(lo, hi);
+      }
+      if (rows.length === 0) {
+        const top = await leaderboardService.top();
+        rows = top.rows.filter((r) => !r.hidden && r.name).map((r) => ({ id: r.playerId, name: r.name, avatar: r.avatar, frame: r.frame, level: r.level ?? 1 }));
+      }
+      return rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     } catch {
       return [];
     }
   });
 }
 
-type Entry = { window: string; playerId: string; group: number; points: number; lastAt: number; joinedAt: number; name: string; avatar: string; frame: string };
+/** The level a group is played at: its real players' (their mean), else its band's middle. */
+function groupLevel(real: Standing[], group: number): number {
+  const known = real.map((r) => r.level).filter((l) => l > 0);
+  if (known.length > 0) return Math.round(known.reduce((a, b) => a + b, 0) / known.length);
+  const band = group >= BAND_GROUPS ? Math.floor(group / BAND_GROUPS) - 1 : 0;
+  const [lo, hi] = bandRange(band);
+  return Math.round((lo + Math.min(hi, lo * 2)) / 2);
+}
+
+type Entry = { window: string; playerId: string; group: number; points: number; lastAt: number; joinedAt: number; name: string; avatar: string; frame: string; level: number };
 
 function entryOf(data: FirebaseFirestore.DocumentData | undefined): Entry | null {
   if (!data) return null;
@@ -75,15 +116,18 @@ function entryOf(data: FirebaseFirestore.DocumentData | undefined): Entry | null
     name: data.name ?? 'Player',
     avatar: data.avatar ?? 'leo',
     frame: data.frame ?? 'gold',
+    level: data.level ?? 0,
   };
 }
 
-async function profileOf(playerId: string, given: { name?: string; avatar?: string; frame?: string }) {
-  if (given.name && given.avatar && given.frame) return given as { name: string; avatar: string; frame: string };
+async function profileOf(playerId: string, given: { name?: string; avatar?: string; frame?: string; level?: number }) {
   const row = await col.leaderboard().doc(playerId).get();
   const p = row.exists ? null : await playerService.get(playerId);
   const pick = (k: 'name' | 'avatar' | 'frame', fallback: string): string => given[k] ?? (row.exists ? (row.get(k) as string | undefined) : undefined) ?? p?.[k] ?? fallback;
-  return { name: pick('name', 'Player'), avatar: pick('avatar', 'leo'), frame: pick('frame', 'gold') };
+  // The level the board took for the player (checked there), else the one the game sends, else the account's.
+  const boardLevel = row.exists ? (row.get('level') as number | undefined) : undefined;
+  const level = Math.max(1, Math.floor(boardLevel ?? given.level ?? p?.level ?? 1));
+  return { name: pick('name', 'Player'), avatar: pick('avatar', 'leo'), frame: pick('frame', 'gold'), level };
 }
 
 /** A group's real players (cached a few seconds: everyone in it asks every few seconds). */
@@ -92,23 +136,25 @@ async function realRows(w: Window, group: number): Promise<Standing[]> {
     const snap = await entries().where('window', '==', w.id).where('group', '==', group).limit(GROUP_SIZE + 2).get();
     return snap.docs.map((d) => {
       const e = entryOf(d.data())!;
-      return { id: e.playerId, name: e.name, avatar: e.avatar, frame: e.frame, points: e.points, joinedAt: e.joinedAt, bot: false };
+      return { id: e.playerId, name: e.name, avatar: e.avatar, frame: e.frame, points: e.points, joinedAt: e.joinedAt, bot: false, level: e.level };
     });
   });
 }
 
-/** The group as it stands `at`: its real players and bots in the places still empty, ranked. */
+/** The group as it stands `at`: its real players and, in the places still empty, others near their level, ranked. */
 async function standings(w: Window, group: number, at: number) {
   const real = await realRows(w, group);
   const rows = [...real];
-  // The places no one has taken yet: real players of the game (the world board's), the same ones
-  // for everyone in the group, playing at a bot's pace; a made-up one only while there is no board.
-  const pool = await ghostPool(w.id);
+  // The places no one has taken yet: real players of the game (the world board's) of a level near
+  // the group's, the same ones for everyone in the group, playing at a bot's pace; a made-up one
+  // (at a near level too) only while there is no board.
+  const around = groupLevel(real, group);
+  const pool = await ghostPool(w.id, bandOf(around));
   const used = new Set(real.map((r) => r.id));
   const names = new Set(real.map((r) => r.name));
   for (let place = 0; rows.length < GROUP_SIZE && place < 200; place++) {
     const b = botOf(w.id, group, place);
-    let who: Profile = { id: b.botId, name: b.name, avatar: b.avatar, frame: b.frame };
+    let who: Profile = { id: b.botId, name: b.name, avatar: b.avatar, frame: b.frame, level: botLevel(w.id, group, place, around) };
     if (pool.length > 0) {
       let k = hash(`${w.id}|${group}|${place}|ghost`) % pool.length;
       for (let t = 0; t < pool.length && used.has(pool[k].id); t++) k = (k + 1) % pool.length;
@@ -118,13 +164,13 @@ async function standings(w: Window, group: number, at: number) {
     // No two of the same name in a group.
     if (names.has(who.name)) continue;
     names.add(who.name);
-    rows.push({ id: who.id, name: who.name, avatar: who.avatar, frame: who.frame, points: botPoints(b, w, at), joinedAt: w.startsAt + b.startDelay * 1000, bot: true });
+    rows.push({ id: who.id, name: who.name, avatar: who.avatar, frame: who.frame, points: botPoints(b, w, at), joinedAt: w.startsAt + b.startDelay * 1000, bot: true, level: who.level });
   }
   return rank(rows);
 }
 
 function view(rows: Awaited<ReturnType<typeof standings>>, me: string) {
-  return rows.map((r) => ({ rank: r.rank, name: r.name, avatar: r.avatar, frame: r.frame, points: r.points, ...(r.id === me ? { me: true } : {}) }));
+  return rows.map((r) => ({ rank: r.rank, name: r.name, avatar: r.avatar, frame: r.frame, points: r.points, level: r.level, ...(r.id === me ? { me: true } : {}) }));
 }
 
 /** The latest window the player was in that has ended and whose prize (if any) is not taken. */
@@ -186,8 +232,8 @@ export const tournamentService = {
     };
   },
 
-  /** Into this window's next group with a free place (once; again it answers the same group). */
-  async join(playerId: string, given: { name?: string; avatar?: string; frame?: string }) {
+  /** Into this window's next group with a free place among players of a near level (once; again it answers the same group). */
+  async join(playerId: string, given: { name?: string; avatar?: string; frame?: string; level?: number }) {
     const now = Date.now();
     const w = windowAt(now, schedule);
     if (!w || now >= w.endsAt - JOIN_CLOSES_MS) throw new AppError(409, 'tournament_closed');
@@ -205,9 +251,12 @@ export const tournamentService = {
       }
       const wref = windows().doc(w.id);
       const ws = await tx.get(wref);
-      const place = ws.exists ? (ws.get('joined') as number) ?? 0 : 0;
-      const entry: Entry = { window: w.id, playerId, group: Math.floor(place / GROUP_SIZE), points: 0, lastAt: 0, joinedAt: now, ...profile };
-      tx.set(wref, { joined: place + 1, startsAt: Timestamp.fromMillis(w.startsAt) }, { merge: true });
+      // Places are handed out per level band, so a group is players of near levels.
+      const band = bandOf(profile.level);
+      const field = `joined_b${band}`;
+      const place = ws.exists ? (ws.get(field) as number) ?? 0 : 0;
+      const entry: Entry = { window: w.id, playerId, group: groupOfBand(band, place), points: 0, lastAt: 0, joinedAt: now, ...profile };
+      tx.set(wref, { [field]: place + 1, startsAt: Timestamp.fromMillis(w.startsAt) }, { merge: true });
       tx.create(ref, entry);
       return entry;
     });
