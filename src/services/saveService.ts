@@ -43,6 +43,13 @@ export const SAVE_KEYS = [
   'royal_smash_powers_v1',
   'royal_smash_seals_v1',
   'royal_smash_campaigns_v1',
+  // Game 1.0.34+: the Royal Puzzle, King's Journey, the Treasure Trail, the Balloon and the milestones.
+  'royal_puzzle',
+  'royal_smash_journey_v1',
+  'royal_smash_trail_v1',
+  'royal_smash_balloon_v1',
+  'royal_smash_milestones_v1',
+  'royal_smash_cannons_v1',
 ] as const;
 
 const MAX_VALUE = 16 * 1024;
