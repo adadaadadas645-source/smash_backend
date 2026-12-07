@@ -4,6 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import { cleanMessage, isRude } from './chatFilter';
 import { Stats } from './profile';
 import { normalizeCode, referralService } from './referralService';
+import { pushService } from './pushService';
 import { safetyService } from './safetyService';
 
 /**
@@ -25,6 +26,21 @@ const dmOff = () => {
 export const DM_ASK_MS = 4 * 60 * 60_000;
 export const DM_COIN_GIFT = 20;
 const SHOWN = 60;
+
+/** A word's push: at most one a minute from one player to another (a quick back-and-forth is not a buzz each line). */
+const PUSH_GAP_MS = 60_000;
+const lastPush = new Map<string, number>();
+function pushWord(me: string, other: string, title: string, body: string, kind: string, always = false) {
+  const key = `${me}>${other}`;
+  const now = Date.now();
+  if (!always && now - (lastPush.get(key) ?? 0) < PUSH_GAP_MS) return;
+  lastPush.set(key, now);
+  if (lastPush.size > 5000) lastPush.clear();
+  void safetyService
+    .blocks(other, me)
+    .then((blocked) => { if (!blocked) pushService.notifyFrom(other, me, title, body, kind); })
+    .catch(() => undefined);
+}
 
 export const pairOf = (x: string, y: string) => (x < y ? `${x}__${y}` : `${y}__${x}`);
 
@@ -140,6 +156,7 @@ export const directMessageService = {
       ref.set({ a, b, updatedAt: Timestamp.now(), lastFrom: me, lastText: text, lastAt: Date.now() }, { merge: true }),
       ref.collection('messages').add({ from: me, kind: 'text', text, at: Timestamp.now(), helped: false }),
     ]);
+    pushWord(me, other, '{name} 💬', text.length > 90 ? text.slice(0, 87) + '…' : text, 'dm');
     return { ok: true };
   },
 
@@ -159,6 +176,7 @@ export const directMessageService = {
       tx.set(ref, { a, b, updatedAt: Timestamp.now(), [field]: { [me]: Date.now() }, lastFrom: me, lastText: kind === 'life' ? 'asked for a life' : 'asked for coins', lastAt: Date.now() }, { merge: true });
       tx.create(ref.collection('messages').doc(), { from: me, kind, text: '', at: Timestamp.now(), helped: false });
     });
+    pushWord(me, other, kind === 'life' ? '{name} needs a life ❤️' : '{name} needs coins 💰', kind === 'life' ? 'Send your friend a life with one tap!' : 'Send your friend some coins with one tap!', 'dm_ask', true);
     return { ok: true };
   },
 
@@ -178,6 +196,9 @@ export const directMessageService = {
       tx.update(msgRef, { helped: true });
       tx.set(ref, { [pot]: { [other]: FieldValue.increment(kind === 'life' ? 1 : DM_COIN_GIFT) }, updatedAt: Timestamp.now() }, { merge: true });
       return { sent: kind, n: kind === 'life' ? 1 : DM_COIN_GIFT };
+    }).then((r) => {
+      pushWord(me, other, r.sent === 'life' ? '{name} sent you a life! ❤️' : '{name} sent you coins! 💰', 'Open the game to collect it.', 'dm_gift', true);
+      return r;
     });
   },
 

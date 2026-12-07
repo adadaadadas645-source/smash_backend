@@ -77,6 +77,29 @@ export const pushService = {
     await col.players().doc(playerId).set({ push: { token, env } }, { merge: true });
   },
 
+  /** The name a push shows for a player (their board row's, else their own), "A player" when unknown. */
+  async nameOf(playerId: string): Promise<string> {
+    try {
+      const row = await col.leaderboard().doc(playerId).get();
+      if (row.exists && row.get('name')) return row.get('name') as string;
+      const p = await col.players().doc(playerId).get();
+      return (p.get('name') as string) || 'A player';
+    } catch {
+      return 'A player';
+    }
+  },
+
+  /**
+   * Fire and forget: `who`'s name into the alert's words (`{name}`), sent to `to`; never an error
+   * to the caller (a push is a courtesy, not part of what was asked).
+   */
+  notifyFrom(to: string, who: string, title: string, body: string, kind: string) {
+    void (async () => {
+      const name = await this.nameOf(who);
+      await this.toPlayer(to, title.replace('{name}', name), body.replace('{name}', name), { kind, from: who });
+    })().catch(() => undefined);
+  },
+
   /**
    * A short alert to one player (nothing when they have no token). Team chat sends none: the only
    * team alert is a teammate's gift (team_help: a life or coins received), sent whatever the

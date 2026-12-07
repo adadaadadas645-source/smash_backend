@@ -16,6 +16,7 @@ import { isMissingIndexError, resetIndexFallbacks, runIndexedQuery } from '../sr
 import { coinsImpossible } from '../src/services/saveService';
 import { cleanMessage, isRude } from '../src/services/chatFilter';
 import { pickDeletions } from '../src/services/messageCleanupService';
+import { compareVersions } from '../src/services/versionConfigService';
 import { cleanName } from '../src/services/profile';
 import { countryOf, prizesOf, visibleTo, WEEKLY_PRIZES, weekOf } from '../src/services/socialService';
 import { parseUnityReceipt, signatureValid } from '../src/services/receipt';
@@ -410,4 +411,11 @@ test('pickDeletions: old messages go; the newest kept and waiting join requests 
   assert.deepEqual(pickDeletions(old, new Set(['c', 'd']), cutoff), ['a']);
   assert.deepEqual(pickDeletions(old, new Set(), cutoff), ['a', 'c']);
   assert.deepEqual(pickDeletions([], new Set(), cutoff), []);
+});
+
+test('compareVersions: part by part, a missing part is 0', () => {
+  assert.equal(compareVersions('1.0.9', '1.0.33'), -1);
+  assert.equal(compareVersions('1.9', '1.12'), -1);
+  assert.equal(compareVersions('1.12', '1.12.0'), 0);
+  assert.equal(compareVersions('1.0.34', '1.0.33'), 1);
 });

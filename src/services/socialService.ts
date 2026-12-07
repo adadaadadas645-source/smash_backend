@@ -1,4 +1,5 @@
 import { Stats } from './profile';
+import { pushService } from './pushService';
 import { safetyService } from './safetyService';
 import { col, FieldValue, Timestamp } from '../firebase';
 import { AppError } from '../middleware/errorHandler';
@@ -334,13 +335,18 @@ export const socialService = {
       if (mine.exists && mine.get('status') === 'incoming') {
         tx.set(mineRef, { owner: playerId, other, status: 'friend', at });
         tx.set(theirsRef, { owner: other, other: playerId, status: 'friend', at });
-        return { status: 'friend' as const };
+        return { status: 'friend' as const, accepted: true };
       }
       if (!theirs.exists) tx.set(theirsRef, { owner: other, other: playerId, status: 'incoming', at });
       tx.set(mineRef, { owner: playerId, other, status: 'outgoing', at });
       return { status: 'outgoing' as const, fresh: !mine.exists };
     }).then(async (r) => {
-      if ('fresh' in r && r.fresh) await countRequest(playerId);
+      if ('fresh' in r && r.fresh) {
+        await countRequest(playerId);
+        pushService.notifyFrom(other!, playerId, 'New friend request 🤝', '{name} wants to be your friend!', 'friend_request');
+      }
+      // They had asked me first: asking back made us friends.
+      if ('accepted' in r && r.accepted) pushService.notifyFrom(other!, playerId, 'New friend! 🎉', '{name} accepted your friend request. Say hello!', 'friend_accepted');
       return { status: r.status };
     });
   },
@@ -360,6 +366,7 @@ export const socialService = {
         tx.delete(theirsRef);
       }
     });
+    if (accept) pushService.notifyFrom(other, playerId, 'New friend! 🎉', '{name} accepted your friend request. Say hello!', 'friend_accepted');
   },
 
   async remove(playerId: string, other: string) {

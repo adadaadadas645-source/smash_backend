@@ -11,6 +11,7 @@ import { playerService } from '../services/playerService';
 import { hashToken } from '../services/purchaseService';
 import { seedService } from '../services/seedService';
 import { teamService } from '../services/teamService';
+import { compareVersions, versionConfigService, versionString } from '../services/versionConfigService';
 import { logBusinessEvent } from '../utils/logger';
 import { safeForLog } from '../utils/safeLog';
 
@@ -31,6 +32,9 @@ import { safeForLog } from '../utils/safeLog';
  * GET    /admin/config/ads               which ad network each platform uses, and what each may use
  * PUT    /admin/config/ads/android       { provider: "levelplay" | "admob" }  (the games see it within a minute)
  * PUT    /admin/config/ads/ios           { provider: "levelplay" }  (AdMob not set up for iOS yet)
+ * GET    /admin/config/version           each platform's store version and oldest allowed one
+ * PUT    /admin/config/version/:platform { latest: "1.0.35", min: "" }  older games are asked to update
+ *                                        (min: they must; "" clears it); set once the version is live in the store
  */
 const plain = (d: FirebaseFirestore.DocumentSnapshot) => ({ id: d.id, ...(safeForLog(d.data()) as object) });
 
@@ -54,6 +58,27 @@ export function createAdminRouter(): Router {
       if (!(await adsConfigService.set(platform, provider))) throw new AppError(400, 'provider_not_allowed_on_platform');
       logBusinessEvent('ads_provider_changed', { platform, provider });
       res.json({ success: true, platform, provider: await adsConfigService.get(platform) });
+    }),
+  );
+
+  router.get(
+    '/config/version',
+    asyncRoute(async (_req, res) => {
+      const [android, ios] = await Promise.all([versionConfigService.get('android'), versionConfigService.get('ios')]);
+      res.json({ success: true, android, ios });
+    }),
+  );
+
+  router.put(
+    '/config/version/:platform',
+    asyncRoute(async (req, res) => {
+      const platform = adsPlatform.parse(req.params.platform);
+      const v = z.object({ latest: versionString.or(z.literal('')), min: versionString.or(z.literal('')).default('') }).strict().parse(req.body);
+      // The oldest allowed is never newer than the store's own.
+      if (v.min && v.latest && compareVersions(v.min, v.latest) > 0) throw new AppError(400, 'min_after_latest');
+      await versionConfigService.set(platform, v);
+      logBusinessEvent('app_version_changed', { platform, ...v });
+      res.json({ success: true, platform, ...(await versionConfigService.get(platform)) });
     }),
   );
 

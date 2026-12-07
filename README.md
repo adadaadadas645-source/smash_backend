@@ -196,6 +196,14 @@ gcloud firestore fields ttls update expireAt --collection-group=kingdom_logs --e
 
 Log satırları `LOG_RETENTION_DAYS` (varsayılan 30) gün sonra kendiliğinden silinir.
 
+### Güncelleme uyarısı
+
+Yeni sürüm mağazada yayına girdikten sonra Firestore'da `kingdom_config/version_android` (veya `version_ios`)
+dokümanına `latest: "1.0.35"` yazılır (konsoldan elle ya da `PUT /api/v1/admin/config/version/android`
+`{"latest":"1.0.35","min":""}`). Daha eski oyunlar ana sayfada "New Version!" kartını görür (Update / Later,
+günde en fazla bir kez). `min` doluysa ondan eski oyunlar sadece "Update" seçeneğini görür. Boş bırakılırsa
+kimseye sorulmaz. Oyun bunu `GET /api/v1/config/version/:platform` ile sorar (1.0.34 / 1.13 ve sonrası).
+
 ### Eski sohbet mesajlarının temizliği
 
 Birebir mesajlar (`kingdom_dm_threads/*/messages`) ve takım sohbeti (`kingdom_teams/*/messages`) sunucu tarafından
