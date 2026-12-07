@@ -196,6 +196,25 @@ gcloud firestore fields ttls update expireAt --collection-group=kingdom_logs --e
 
 Log satırları `LOG_RETENTION_DAYS` (varsayılan 30) gün sonra kendiliğinden silinir.
 
+### Eski sohbet mesajlarının temizliği
+
+Birebir mesajlar (`kingdom_dm_threads/*/messages`) ve takım sohbeti (`kingdom_teams/*/messages`) sunucu tarafından
+kendiliğinden temizlenir (`services/messageCleanupService.ts`). Kural, her sohbet için:
+
+- `MESSAGE_RETENTION_DAYS` (varsayılan 30, en az 7) günden eski mesajlar silinir,
+- ama sohbetin en yeni `MESSAGE_KEEP_LAST` (varsayılan 20, en az 10) mesajı hep kalır,
+- bekleyen takım katılma istekleri (`joinRequest`, `pending`) hiç silinmez.
+
+Can/coin hediyeleri, istek bekleme süreleri ve şikâyetler mesajlarda tutulmadığı için etkilenmez.
+Sunucu açıldıktan 10 dk sonra, sonra her `MESSAGE_CLEANUP_EVERY_HOURS` (varsayılan 24) saatte bir çalışır;
+`MESSAGE_CLEANUP_ENABLED=false` otomatiği kapatır. Aynı anda tek çalışma (kingdom_config/message_cleanup kilidi);
+bir çalışma en fazla 20.000 mesaj / 10 dk siler, kalanı sonrakine kalır.
+
+```
+GET  /api/v1/admin/cleanup/messages      kural, son çalışma ve sonucu        (x-admin-key)
+POST /api/v1/admin/cleanup/messages      şimdi çalıştır; {"dryRun": true} sadece sayar
+```
+
 ---
 
 ## 6. Google Play doğrulaması

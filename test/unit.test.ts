@@ -15,6 +15,7 @@ import { canAnswerRequest, canEditTeam, canKick, dailyQuotaExceeded, MAX_HELPS_P
 import { isMissingIndexError, resetIndexFallbacks, runIndexedQuery } from '../src/utils/indexedQuery';
 import { coinsImpossible } from '../src/services/saveService';
 import { cleanMessage, isRude } from '../src/services/chatFilter';
+import { pickDeletions } from '../src/services/messageCleanupService';
 import { cleanName } from '../src/services/profile';
 import { countryOf, prizesOf, visibleTo, WEEKLY_PRIZES, weekOf } from '../src/services/socialService';
 import { parseUnityReceipt, signatureValid } from '../src/services/receipt';
@@ -396,4 +397,17 @@ test('runIndexedQuery: uses indexed query, falls back cleanly on missing index w
     /permission_denied/,
   );
   resetIndexFallbacks();
+});
+
+test('pickDeletions: old messages go; the newest kept and waiting join requests stay', () => {
+  const day = 86_400_000, now = 100 * day, cutoff = now - 30 * day;
+  const old = [
+    { id: 'a', atMs: now - 60 * day },
+    { id: 'b', atMs: now - 40 * day, pending: true },
+    { id: 'c', atMs: now - 35 * day },
+    { id: 'd', atMs: now - 10 * day },
+  ];
+  assert.deepEqual(pickDeletions(old, new Set(['c', 'd']), cutoff), ['a']);
+  assert.deepEqual(pickDeletions(old, new Set(), cutoff), ['a', 'c']);
+  assert.deepEqual(pickDeletions([], new Set(), cutoff), []);
 });

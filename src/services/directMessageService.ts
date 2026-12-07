@@ -16,8 +16,8 @@ import { safetyService } from './safetyService';
 const prefix = config.collections.players.replace(/players$/, '');
 const threads = () => db.collection(`${prefix}dm_threads`);
 
-/** One-to-one messages are off for now (only team chat): writing, asking and sending are refused. */
-export const DM_ENABLED = false;
+/** One-to-one messages between friends (on since 1.0.34; false: writing, asking and sending are refused). */
+export const DM_ENABLED = true;
 const dmOff = () => {
   if (!DM_ENABLED) throw new AppError(403, 'dm_off');
 };

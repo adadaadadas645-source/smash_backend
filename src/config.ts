@@ -69,6 +69,17 @@ const schema = z.object({
   LOG_RETENTION_DAYS: int(30),
 
   /**
+   * Old chat messages (one-to-one and team) deleted by messageCleanupService: older than
+   * MESSAGE_RETENTION_DAYS, always keeping each conversation's newest MESSAGE_KEEP_LAST and every
+   * join request still waiting. Runs by itself every MESSAGE_CLEANUP_EVERY_HOURS (and on
+   * POST /admin/cleanup/messages); MESSAGE_CLEANUP_ENABLED=false stops the automatic runs.
+   */
+  MESSAGE_CLEANUP_ENABLED: bool(true),
+  MESSAGE_RETENTION_DAYS: int(30),
+  MESSAGE_KEEP_LAST: int(20),
+  MESSAGE_CLEANUP_EVERY_HOURS: int(24),
+
+  /**
    * Which ad network the game uses, per platform, when kingdom_config/ads says nothing:
    * "levelplay" (Unity LevelPlay's mediation, as before) or "admob" (Google AdMob alone).
    * The Firestore documents win (kingdom_config/ads_android, ads_ios); they are changed without a
@@ -172,6 +183,14 @@ export const config = {
   logs: {
     toDb: env.LOG_REQUESTS_TO_DB,
     retentionDays: Math.max(1, env.LOG_RETENTION_DAYS),
+  },
+
+  messageCleanup: {
+    enabled: env.MESSAGE_CLEANUP_ENABLED,
+    // Never fewer than 7 days, never fewer than 10 kept: a wrong setting cannot empty the chats.
+    retentionDays: Math.max(7, env.MESSAGE_RETENTION_DAYS),
+    keepLast: Math.max(10, env.MESSAGE_KEEP_LAST),
+    everyMs: Math.max(1, env.MESSAGE_CLEANUP_EVERY_HOURS) * 3_600_000,
   },
 };
 

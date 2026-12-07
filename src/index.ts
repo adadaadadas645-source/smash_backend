@@ -9,6 +9,7 @@ import { requestContext } from './middleware/requestContext';
 import { requestLogger } from './middleware/requestLogger';
 import { createAccountPageRouter } from './routes/accountPage';
 import { createAdminRouter } from './routes/admin';
+import { createCleanupRouter } from './routes/cleanup';
 import { createAppConfigRouter } from './routes/appConfig';
 import { createAuthRouter } from './routes/auth';
 import { createClientLogRouter } from './routes/clientLogs';
@@ -24,6 +25,7 @@ import { createPurchaseRouter } from './routes/purchases';
 import { appStoreConfigured, appStoreProbe } from './services/appStore';
 import { googlePlayConfigured } from './services/googlePlay';
 import { dbLog, startLogStore, stopLogStore } from './services/logStore';
+import { startMessageCleanup, stopMessageCleanup } from './services/messageCleanupService';
 import { logger } from './utils/logger';
 import { errorInfo } from './utils/safeLog';
 
@@ -77,6 +79,8 @@ export function createApp(): express.Express {
   mount(`${API}/dm`, createDirectMessageRouter(), 'directMessages');
   // Settings read at launch (which ad network): no token, the same for everyone.
   mount(`${API}/config`, createAppConfigRouter(), 'appConfig');
+  // Old chat messages' cleanup: its own router, before /admin's (routes/cleanup.ts).
+  mount(`${API}/admin/cleanup`, createCleanupRouter(), 'cleanup');
   mount(`${API}/admin`, createAdminRouter(), 'admin');
   // The account deletion page (Google Play's "Delete account URL"): https://<host>/account/delete
   mount('/account', createAccountPageRouter(), 'accountPage');
@@ -107,6 +111,7 @@ function start(): void {
     logger.warn('Neither Google Play API access nor GOOGLE_PLAY_LICENSE_KEY is set: purchases will answer 503 until one is');
   }
   startLogStore();
+  startMessageCleanup();
   const app = createApp();
   const server = app.listen(config.port, () => {
     logger.info({ port: config.port }, 'Server listening');
@@ -122,6 +127,7 @@ function start(): void {
     if (stopping) return;
     stopping = true;
     logger.info({ signal }, 'Shutting down: no new connections, writing the last logs');
+    stopMessageCleanup();
     server.close(async () => {
       await stopLogStore().catch(() => undefined);
       logger.info('Stopped');
