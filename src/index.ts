@@ -26,6 +26,7 @@ import { appStoreConfigured, appStoreProbe } from './services/appStore';
 import { googlePlayConfigured } from './services/googlePlay';
 import { dbLog, startLogStore, stopLogStore } from './services/logStore';
 import { startMessageCleanup, stopMessageCleanup } from './services/messageCleanupService';
+import { createSmashFestivalRouter } from './smashfestival/router';
 import { logger } from './utils/logger';
 import { errorInfo } from './utils/safeLog';
 
@@ -41,6 +42,8 @@ export function createApp(): express.Express {
   app.use(compression());
   app.use(requestContext);
   app.use(express.json({ limit: '64kb' }));
+  // Another game (Smash Festival), all its own: ahead of this one's request log and limits.
+  app.use(`${API}/smash-festival`, createSmashFestivalRouter());
   app.use(requestLogger);
   app.use(limits.global);
 

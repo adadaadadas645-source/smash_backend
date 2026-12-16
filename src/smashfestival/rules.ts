@@ -1,0 +1,132 @@
+import { hash } from '../services/tournamentRules';
+
+/** Smash Festival's rules, apart from the database so they can be tested on their own. */
+
+export const AVATARS = [
+  'starfish', 'seagull', 'flamingo', 'coconut', 'beach_ball', 'bucket', 'crab', 'sandcastle', 'lifebuoy',
+  'parrot', 'turtle', 'octopus', 'dolphin', 'pineapple', 'penguin', 'seal', 'ice_cream', 'pelican',
+] as const;
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+// ── Periods ────────────────────────────────────────────────────────────────
+
+export type Kind = 'week' | 'month';
+export type Period = { id: string; startsAt: number; endsAt: number };
+
+const dayId = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The week from Monday 00:00 UTC ("2026-12-14") or the month from its 1st ("2026-12"). */
+export function periodOf(kind: Kind, ms: number): Period {
+  const d = new Date(ms);
+  if (kind === 'month') {
+    const startsAt = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    return { id: dayId(startsAt).slice(0, 7), startsAt, endsAt: Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) };
+  }
+  const midnight = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const startsAt = midnight - ((d.getUTCDay() + 6) % 7) * DAY;
+  return { id: dayId(startsAt), startsAt, endsAt: startsAt + 7 * DAY };
+}
+
+export const periodBefore = (kind: Kind, ms: number): Period => periodOf(kind, periodOf(kind, ms).startsAt - 1);
+
+// ── The order of a board ───────────────────────────────────────────────────
+
+const KEY_FROM = Date.UTC(2026, 0, 1);
+const KEY_SPAN = 20 * 366 * DAY;
+
+/**
+ * One number that puts a board in order: more points first, and on the same points whoever got
+ * there first. (The points, plus a part under 1 that is larger the earlier it was.)
+ */
+export function orderKey(points: number, reachedAt: number): number {
+  const t = Math.min(1, Math.max(0, (reachedAt - KEY_FROM) / KEY_SPAN));
+  return points + (1 - t) * 0.999;
+}
+
+// ── How fast levels can be won ─────────────────────────────────────────────
+
+export const SECONDS_PER_LEVEL = 15;
+const FREE = 3;
+/** The most levels taken at once (a long time offline). */
+export const MAX_STEP = 200;
+/** A new player who says they are past this many levels is not put on the boards. */
+export const FIRST_MAX = 250;
+export const SUSPECT_MARGIN = 25;
+export const HIDE_AFTER = 3;
+
+/** Up to which level a claim is taken now: what could have been played since the last one. */
+export function allowedPassed(before: number, beforeAt: number, claimed: number, now: number): number {
+  if (claimed <= before) return before;
+  const played = FREE + Math.floor(Math.max(0, now - beforeAt) / 1000 / SECONDS_PER_LEVEL);
+  return Math.min(claimed, before + Math.min(MAX_STEP, played));
+}
+
+// ── Prizes ─────────────────────────────────────────────────────────────────
+
+export type Prize = { coins: number; rockets: number; lifeMinutes: number; cup?: boolean };
+const prize = (coins: number, rockets: number, lifeMinutes: number, cup = false): Prize => ({ coins, rockets, lifeMinutes, ...(cup ? { cup } : {}) });
+
+const PRIZES: Record<Kind | 'duck', [Prize, Prize, Prize, Prize]> = {
+  month: [prize(5000, 5, 180, true), prize(3000, 3, 120, true), prize(2000, 2, 60, true), prize(1000, 1, 30)],
+  week: [prize(2000, 3, 60), prize(1000, 2, 30), prize(500, 1, 30), prize(200, 1, 15)],
+  duck: [prize(2000, 3, 120), prize(1000, 2, 60), prize(500, 1, 30), prize(100, 1, 15)],
+};
+
+/** The first ten have one: the 1st, the 2nd, the 3rd, and the 4th to the 10th alike. */
+export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
+  return place < 1 || place > 10 ? null : PRIZES[kind][Math.min(place, 4) - 1];
+}
+
+// ── The Duck Race ──────────────────────────────────────────────────────────
+
+export const RACE_HOURS = 48;
+export const RACERS = 50;
+export const FIRST_TRY_BONUS = 1;
+
+/** Races follow one another, 48 hours each, the same for everyone; the first began on 1 January 2026. */
+export function raceOf(ms: number): Period {
+  return raceOfId(Math.floor((ms - KEY_FROM) / (RACE_HOURS * HOUR)));
+}
+
+export function raceOfId(n: number): Period {
+  const startsAt = KEY_FROM + n * RACE_HOURS * HOUR;
+  return { id: String(n), startsAt, endsAt: startsAt + RACE_HOURS * HOUR };
+}
+
+const NAMES = [
+  'Mia', 'Lucas', 'Sofia', 'Noah', 'Yuki', 'Emma', 'Deniz', 'Leo', 'Chloe', 'Mateo', 'Hana', 'Oscar', 'Elif', 'Nina', 'Diego', 'Ivy', 'Marco', 'Lena', 'Sam', 'Aria',
+  'Kaan', 'Ella', 'Hugo', 'Zoe', 'Ayla', 'Max', 'Ruby', 'Emre', 'Lily', 'Theo', 'Selin', 'Ben', 'Nora', 'Can', 'Alice', 'Finn', 'Ada', 'Luca', 'Maya', 'Tom',
+];
+
+export type Racer = { id: string; name: string; avatar: string; points: number; reachedAt: number; bot: boolean };
+
+/** Who runs in a place nobody has taken: the same one, at the same points, for everyone who looks. */
+export function botAt(race: Period, group: number, place: number, now: number): Racer {
+  const h = (k: string) => hash(`${race.id}|${group}|${place}|${k}`);
+  const part = (k: string) => (h(k) % 10_000) / 10_000;
+  // Most win a few levels, a few win many.
+  const last = 2 + Math.floor(58 * part('last') ** 2.4);
+  const gone = Math.min(1, Math.max(0, (now - race.startsAt) / (race.endsAt - race.startsAt)));
+  // It begins some time after the start and goes at its own pace.
+  const from = part('from') * 0.35;
+  const points = Math.floor(last * Math.min(1, Math.max(0, (gone - from) / (0.97 - from))));
+  const n = h('number') % 3 === 0 ? '' : String(1 + (h('digits') % 98));
+  return {
+    id: `bot_${h('id').toString(36)}`,
+    name: NAMES[h('name') % NAMES.length] + n,
+    avatar: AVATARS[h('avatar') % AVATARS.length],
+    points,
+    reachedAt: race.startsAt + Math.floor((race.endsAt - race.startsAt) * part('reached')),
+    bot: true,
+  };
+}
+
+/** A group as it stands: its players, the empty places filled, in order. */
+export function raceRows(race: Period, group: number, players: Racer[], now: number): Array<Racer & { rank: number }> {
+  const rows = players.slice(0, RACERS);
+  for (let place = rows.length; place < RACERS; place++) rows.push(botAt(race, group, place, now));
+  rows.sort((a, b) => orderKey(b.points, b.reachedAt) - orderKey(a.points, a.reachedAt));
+  return rows.map((r, i) => ({ ...r, rank: i + 1 }));
+}
