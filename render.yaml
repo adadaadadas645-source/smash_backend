@@ -41,6 +41,8 @@ services:
         sync: false
       - key: GOOGLE_PLAY_SERVICE_ACCOUNT_KEY
         sync: false
+      - key: SMASH_FESTIVAL_PLAY_LICENSE_KEY
+        sync: false
       - key: IOS_BUNDLE_ID
         value: com.puzzle.royalsmash
       - key: ALLOW_SANDBOX_PURCHASES

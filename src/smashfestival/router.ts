@@ -7,6 +7,7 @@ import { currentContext } from '../utils/context';
 import { errorInfo } from '../utils/safeLog';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
+import { verifySfPurchase } from './purchases';
 import { AVATARS } from './rules';
 import { service } from './service';
 import { dropOldLogs, sfLog } from './store';
@@ -26,6 +27,7 @@ import { dropOldLogs, sfLog } from './store';
  * POST /prizes/claim   { kind, period }       → { place, prize, … }
  * GET  /duck                                  → { race, endsInMs, rows, result }
  * POST /duck/claim     { race }              → { race, place, prize }
+ * POST /purchases/verify { productId?, receipt } → { status, grant, productId, tokenHash, contents, … }
  */
 const limit = (windowMs: number, max: number, perPlayer = false) =>
   rateLimit({
@@ -90,6 +92,11 @@ export function createSmashFestivalRouter(): Router {
   }));
   r.post('/duck/claim', asyncRoute<SfRequest>(async (req, res) => {
     res.json({ success: true, ...(await service.claimDuck(req.playerId, z.string().max(12).parse(req.body?.race))) });
+  }));
+
+  r.post('/purchases/verify', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
+    const b = z.object({ productId: z.string().max(64).optional(), receipt: z.string().min(20).max(20_000) }).parse(req.body);
+    res.json({ success: true, ...(await verifySfPurchase(req.playerId, b)) });
   }));
 
   r.use((_req, _res, next) => next(new AppError(404, 'not_found')));

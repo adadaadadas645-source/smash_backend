@@ -4,17 +4,19 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 const PORT = 4978;
 const API = `http://127.0.0.1:${PORT}/api/v1/smash-festival`;
 const PRE = `e2e${Date.now()}_smash_festival_`;
 const KPRE = `e2e${Date.now()}_kingdom_`;
+const play = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), LOG_LEVEL: 'error',
   FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085', FIREBASE_PROJECT_ID: 'demo-kingdom', FIREBASE_SERVICE_ACCOUNT_KEY: '',
   JWT_SECRET: randomBytes(32).toString('hex'), DEVICE_SECRET_PEPPER: randomBytes(16).toString('hex'), SMASH_FESTIVAL_PREFIX: PRE, COLLECTION_PREFIX: KPRE,
+  GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: '', SMASH_FESTIVAL_PLAY_SERVICE_ACCOUNT_KEY: '', SMASH_FESTIVAL_PLAY_LICENSE_KEY: play.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
 };
 Object.assign(process.env, env);
 
@@ -142,6 +144,38 @@ async function main() {
     assert.equal((await call('POST', '/duck/claim', { race: old }, a.token)).status, 409);
     assert.equal((await call('GET', '/duck', undefined, a.token)).json.rows.find((r: any) => r.me).points, sum + 3);
     ok('an ended race: its result waits, its prize is taken once, the new race goes on');
+
+    /** A receipt as Unity hands it over, signed as Google signs it. */
+    const receipt = (productId: string, token: string, more: Record<string, unknown> = {}, forged = false) => {
+      const json = JSON.stringify({ orderId: `GPA.${token}`, packageName: 'com.blocks.boom', productId, purchaseTime: Date.now(), purchaseState: 0, purchaseToken: token, quantity: 1, acknowledged: false, ...more });
+      const signature = createSign('sha1').update(json).sign(play.privateKey, 'base64');
+      return { productId, receipt: JSON.stringify({ Store: 'GooglePlay', TransactionID: token, Payload: JSON.stringify({ json: forged ? json.replace('coins_1000', 'coins_100000') : json, signature }) }) };
+    };
+    const buy = async (r: unknown, token: string) => {
+      const got = await call('POST', '/purchases/verify', r, token);
+      return [got.status, got.json.status, got.json.grant, got.json.reason];
+    };
+    assert.equal((await call('POST', '/purchases/verify', receipt('coins_1000', 't0'))).status, 401);
+    const first = await call('POST', '/purchases/verify', receipt('pack_medium', 't1'), a.token);
+    assert.deepEqual([first.json.status, first.json.grant, first.json.verifiedBy, first.json.contents.coins, first.json.contents.wand], ['granted', true, 'signature', 10000, 4], JSON.stringify(first.json));
+    assert.deepEqual(await buy(receipt('pack_medium', 't1'), a.token), [200, 'already_granted', true, undefined]);
+    assert.deepEqual(await buy(receipt('pack_medium', 't1'), b.token), [200, 'rejected', false, 'already_used']);
+    const same = await Promise.all([1, 2, 3].map(() => buy(receipt('coins_5000', 't2'), a.token)));
+    assert.deepEqual(same.map((s) => s[1]).sort(), ['already_granted', 'already_granted', 'granted']);
+    ok('a purchase: given once, the same answer when asked again, to nobody else');
+    assert.deepEqual(await buy(receipt('coins_1000', 't3', {}, true), a.token), [200, 'rejected', false, 'bad_signature']);
+    assert.deepEqual(await buy(receipt('coins_1000', 't4', { packageName: 'com.puzzle.blockescape' }), a.token), [200, 'rejected', false, 'wrong_package']);
+    assert.deepEqual(await buy(receipt('coins_1000', 't5', { purchaseState: 4 }), a.token), [200, 'pending', false, undefined]);
+    assert.deepEqual(await buy(receipt('coins_1000', 't5'), a.token), [200, 'granted', true, undefined]);
+    assert.equal((await call('POST', '/purchases/verify', receipt('stars_1000', 't6'), a.token)).status, 400);
+    assert.equal((await call('POST', '/purchases/verify', { receipt: 'this is not a receipt at all' }, a.token)).status, 400);
+    ok('forged, of another app, unknown: refused; a slow payment waits, then is given');
+    assert.deepEqual(await buy(receipt('remove_ads', 't7'), a.token), [200, 'granted', true, undefined]);
+    assert.deepEqual(await buy(receipt('remove_ads', 't7'), b.token), [200, 'already_granted', true, undefined]);
+    const buyer = (await db.collection(PRE + 'players').doc(a.id).get()).data()!;
+    assert.deepEqual([buyer.purchaseCount, buyer.noAds, buyer.lastPurchaseProduct], [4, true, 'remove_ads']);
+    assert.equal((await db.collection(PRE + 'players').doc(b.id).get()).get('noAds'), true);
+    ok('Remove Ads comes along to a new install; the player keeps count of the purchases');
 
     assert.equal((await call('POST', '/wins', { passed: 'x' }, a.token)).status, 400);
     assert.equal((await call('GET', '/nothing', undefined, a.token)).status, 404);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, pointsOf } from '../src/smashfestival/levels';
 import { allowedPassed, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
@@ -60,4 +61,19 @@ test('a race lasts 48 hours and a group is always full', () => {
   end.forEach((r, i) => assert.ok(r.rank === i + 1 && (i === 0 || end[i - 1].points >= r.points)));
   assert.ok(end.every((r) => r.bot === false || r.points >= (mid.find((m) => m.id === r.id)?.points ?? 0)));
   assert.equal(new Set(end.map((r) => r.id)).size, RACERS);
+});
+
+test('products: eighteen, each id once, only Remove Ads for good', () => {
+  assert.equal(new Set(SF_PRODUCTS.map((p) => p.id)).size, 18);
+  assert.deepEqual(SF_PRODUCTS.filter((p) => p.once || p.noAds).map((p) => p.id), ['remove_ads']);
+  for (const p of SF_PRODUCTS) if (p.id.startsWith('coins_')) assert.equal(p.coins, Number(p.id.slice(6)));
+});
+
+test("Google's errors: only a purchase it does not know is turned down", async () => {
+  process.env.JWT_SECRET ||= 'x'.repeat(32);
+  process.env.DEVICE_SECRET_PEPPER ||= 'x'.repeat(16);
+  const { playError } = await import('../src/smashfestival/play');
+  assert.equal(playError(404, { error: { message: 'The purchase token was not found.' } }).kind, 'not_found');
+  assert.equal(playError(404, { error: { message: 'No application was found for the given package name.' } }).kind, 'unavailable');
+  for (const s of [401, 403, 500, undefined]) assert.equal(playError(s, null).kind, 'unavailable');
 });

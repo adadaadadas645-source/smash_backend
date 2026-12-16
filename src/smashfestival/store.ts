@@ -15,6 +15,7 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_duck_races/{race}           how many joined (their places, so their groups)
  * smash_festival_duck_entries/{race}_{player} a player's points in a Duck Race
  * smash_festival_prizes/{kind}_{period}_{player} a prize taken (each once)
+ * smash_festival_purchases/{sha256 of the store's token} a purchase checked, and what it gave (each once)
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
  * SMASH_FESTIVAL_PREFIX is only for tests.
@@ -30,6 +31,7 @@ export const sf = {
   duckRaces: at('duck_races'),
   duckEntries: at('duck_entries'),
   prizes: at('prizes'),
+  purchases: at('purchases'),
   logs: at('logs'),
 };
 
