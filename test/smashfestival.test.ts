@@ -119,10 +119,12 @@ test("Apple's two answers: production first, unknown only when neither knows it"
 });
 
 test("ads: off without an app key; a document's fields win, a senseless one is left out", () => {
-  const none = adsOf('ios', undefined);
+  const none = adsOf('ios', { appKey: '' });
   assert.deepEqual([none.enabled, none.interFrequency, none.interOnEveryTry, none.continueBalls, none.shopVideos], [false, 120, false, 3, false]);
   const set = adsOf('ios', { appKey: 'abc', rewarded: { normal: 'r1', fallback: 'r3' }, interFrequency: 'soon', continueBalls: 4 });
   assert.deepEqual([set.enabled, set.rewarded, set.interFrequency, set.continueBalls], [true, { normal: 'r1', high: '', fallback: 'r3' }, 120, 4]);
   assert.equal(adsOf('ios', { appKey: 'abc', enabled: false }).enabled, false);
-  assert.equal(adsOf('android', { }).enabled, false);
+  const own = [adsOf('ios', undefined), adsOf('android', undefined)];
+  for (const a of own) assert.ok(a.enabled && a.appKey && a.interstitial.normal && a.rewarded.normal);
+  assert.notEqual(own[0].appKey, own[1].appKey);
 });

@@ -40,8 +40,8 @@ export type SfAds = z.infer<typeof schema>;
 
 /** From the LevelPlay platform, the apps of com.blocks.boom. */
 const IDS: Record<SfAdsPlatform, { appKey: string; interstitial: z.infer<typeof units>; rewarded: z.infer<typeof units> }> = {
-  ios: { appKey: '', interstitial: { normal: '', high: '', fallback: '' }, rewarded: { normal: '', high: '', fallback: '' } },
-  android: { appKey: '', interstitial: { normal: '', high: '', fallback: '' }, rewarded: { normal: '', high: '', fallback: '' } },
+  ios: { appKey: '2aa97c17d', interstitial: { normal: 'lvwrpj0x5jap2gfd', high: '', fallback: '' }, rewarded: { normal: 'dvvrc0oowgpk3yjx', high: '', fallback: '' } },
+  android: { appKey: '2aa98a79d', interstitial: { normal: 'ki7xcdngm4fe57c5', high: '', fallback: '' }, rewarded: { normal: 'tvyesph8nwu5pu4d', high: '', fallback: '' } },
 };
 
 /** The ids above with a document's fields over them; a field that makes no sense is left out, not the whole. */
