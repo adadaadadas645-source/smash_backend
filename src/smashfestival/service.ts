@@ -5,7 +5,7 @@ import { TtlCache } from '../utils/ttlCache';
 import { FieldPath } from 'firebase-admin/firestore';
 import { pointsOf } from './levels';
 import {
-  allowedPassed, FIRST_MAX, FIRST_TRY_BONUS, HIDE_AFTER, Kind, MAX_STEP, orderKey, periodBefore, periodOf,
+  allowedPassed, ducksOf, FIRST_MAX, HIDE_AFTER, Kind, MAX_STEP, orderKey, periodBefore, periodOf,
   Prize, prizeOf, raceOf, raceOfId, RACERS, Racer, raceRows, SUSPECT_MARGIN,
 } from './rules';
 import { sf, sfLog } from './store';
@@ -31,6 +31,8 @@ interface Player {
   /** The Duck Race joined last, and an earlier one whose result was not seen yet. */
   duckRace?: string | null;
   duckWaiting?: string | null;
+  /** The multiplier's step (rules.ts, MULTIPLIERS) the next level is played at. */
+  duckStep?: number;
   /** Monthly Champion's Cups: { first, second, third }. */
   cups?: { first: number; second: number; third: number };
 }
@@ -210,16 +212,22 @@ export const service = {
       const hidden = p.hidden || hides;
       let points = 0;
       let ducks = 0;
+      let step = p.duckStep ?? 0;
       for (let n = p.passed + 1; n <= passed; n++) {
         points += pointsOf(n);
-        ducks += pointsOf(n) + (first.has(n) ? FIRST_TRY_BONUS : 0);
+        const got = ducksOf(pointsOf(n), first.has(n), step);
+        ducks += got.ducks;
+        step = got.step;
       }
       const was = (s: FirebaseFirestore.DocumentSnapshot) => (s.exists ? (s.get('points') as number) : 0);
       const result = { passed, added: passed - p.passed, week: was(ws) + points, month: was(ms) + points, duck: was(ds) + ducks, strike, hides };
       if (points === 0 && !strike) return result;
 
       const player: Record<string, unknown> = { passed, strikes, hidden };
-      if (points > 0) player.passedAt = Timestamp.fromMillis(now);
+      if (points > 0) {
+        player.passedAt = Timestamp.fromMillis(now);
+        player.duckStep = step;
+      }
       if (hides) [refs.board, refs.week, refs.month].forEach((r) => tx.delete(r));
       else if (!hidden && points > 0) {
         tx.set(refs.board, rowOf(p, null, passed, now));

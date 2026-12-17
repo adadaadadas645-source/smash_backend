@@ -84,6 +84,14 @@ export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
 export const RACE_HOURS = 48;
 export const RACERS = 50;
 export const FIRST_TRY_BONUS = 1;
+/** What a level's ducks are multiplied by: one step up with every level won, back to the first when one is lost. */
+export const MULTIPLIERS = [1, 10, 50, 100];
+
+/** The ducks of one level won, and the step the next one is played at. A level not won at the first try was lost before. */
+export function ducksOf(points: number, firstTry: boolean, step: number): { ducks: number; step: number } {
+  const at = firstTry ? Math.min(Math.max(0, step), MULTIPLIERS.length - 1) : 0;
+  return { ducks: (points + (firstTry ? FIRST_TRY_BONUS : 0)) * MULTIPLIERS[at], step: Math.min(at + 1, MULTIPLIERS.length - 1) };
+}
 
 /** Races follow one another, 48 hours each, the same for everyone; the first began on 1 January 2026. */
 export function raceOf(ms: number): Period {
@@ -107,11 +115,21 @@ export function botAt(race: Period, group: number, place: number, now: number): 
   const h = (k: string) => hash(`${race.id}|${group}|${place}|${k}`);
   const part = (k: string) => (h(k) % 10_000) / 10_000;
   // Most win a few levels, a few win many.
-  const last = 2 + Math.floor(58 * part('last') ** 2.4);
+  const last = 1 + Math.floor(34 * part('last') ** 2.4);
   const gone = Math.min(1, Math.max(0, (now - race.startsAt) / (race.endsAt - race.startsAt)));
   // It begins some time after the start and goes at its own pace.
   const from = part('from') * 0.35;
-  const points = Math.floor(last * Math.min(1, Math.max(0, (gone - from) / (0.97 - from))));
+  const won = Math.floor(last * Math.min(1, Math.max(0, (gone - from) / (0.97 - from))));
+  // Level by level, with the multiplier a player would have: some lose often, some hardly ever.
+  const loses = 0.08 + 0.4 * part('loses');
+  let points = 0;
+  let step = 0;
+  for (let i = 0; i < won; i++) {
+    const d = h(`level${i}`) % 10;
+    const got = ducksOf(d === 0 ? 3 : d <= 2 ? 2 : 1, part(`lost${i}`) >= loses, step);
+    points += got.ducks;
+    step = got.step;
+  }
   const n = h('number') % 3 === 0 ? '' : String(1 + (h('digits') % 98));
   return {
     id: `bot_${h('id').toString(36)}`,

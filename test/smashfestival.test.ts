@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, pointsOf } from '../src/smashfestival/levels';
-import { allowedPassed, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
+import { allowedPassed, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
 
@@ -48,6 +48,18 @@ test('the first ten have a prize', () => {
   assert.equal(prizeOf('month', 4)!.cup, undefined);
 });
 
+test('the multiplier goes up with every win: x1, x10, x50, x100; a lost level starts it again', () => {
+  const tries = [true, true, true, true, true, false, true];
+  let step = 0;
+  const got = tries.map((first) => {
+    const d = ducksOf(1, first, step);
+    step = d.step;
+    return d.ducks;
+  });
+  assert.deepEqual(got, [2, 20, 100, 200, 200, 1, 20]);
+  assert.equal(ducksOf(3, true, 3).ducks, 400);
+});
+
 test('a race lasts 48 hours and a group is always full', () => {
   const race = raceOf(at('2026-12-16T12:00:00Z'));
   assert.equal(race.endsAt - race.startsAt, 48 * 3_600_000);
@@ -61,6 +73,10 @@ test('a race lasts 48 hours and a group is always full', () => {
   end.forEach((r, i) => assert.ok(r.rank === i + 1 && (i === 0 || end[i - 1].points >= r.points)));
   assert.ok(end.every((r) => r.bot === false || r.points >= (mid.find((m) => m.id === r.id)?.points ?? 0)));
   assert.equal(new Set(end.map((r) => r.id)).size, RACERS);
+  // A group can be won, but not with a handful of levels.
+  const tops = Array.from({ length: 40 }, (_, g) => raceRows(race, g, [], race.endsAt)).map((r) => [r[0].points, r[9].points, r[49].points]);
+  console.log('1st, 10th and last of some groups:', tops.slice(0, 6).map((t) => t.join('/')).join('  '));
+  assert.ok(tops.every(([first, tenth, last]) => first > 1500 && first < 9000 && tenth > 100 && last < 300));
 });
 
 test('products: eighteen, each id once, only Remove Ads for good', () => {

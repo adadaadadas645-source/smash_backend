@@ -67,10 +67,12 @@ async function main() {
     const wa = await call('POST', '/wins', { passed: 25, firstTry: [11, 12, 25] }, a.token);
     let sum = 0;
     for (let n = 11; n <= 25; n++) sum += pointsOf(n);
-    assert.deepEqual([wa.json.passed, wa.json.week, wa.json.month, wa.json.duck], [25, sum, sum, sum + 3], JSON.stringify(wa.json));
+    // 11 at x1, 12 at x10; 13 was lost before, so 14 would be at x10 but was lost too, and so on to 25, back at x10.
+    const ducks = (pointsOf(11) + 1) + (pointsOf(12) + 1) * 10 + (sum - pointsOf(11) - pointsOf(12) - pointsOf(25)) + (pointsOf(25) + 1) * 10;
+    assert.deepEqual([wa.json.passed, wa.json.week, wa.json.month, wa.json.duck], [25, sum, sum, ducks], JSON.stringify(wa.json));
     const twice = await call('POST', '/wins', { passed: 25, firstTry: [11, 12, 25] }, a.token);
-    assert.deepEqual([twice.json.passed, twice.json.week, twice.json.duck], [25, sum, sum + 3]);
-    ok('points: plain 1, hard 2, super hard 3, a first try +1; sent twice, counted once; levels from before do not count');
+    assert.deepEqual([twice.json.passed, twice.json.week, twice.json.duck], [25, sum, ducks]);
+    ok('points: plain 1, hard 2, super hard 3, a first try +1, the race times the multiplier; sent twice, counted once; levels from before do not count');
 
     await call('POST', '/wins', { passed: 25 }, b.token);
     await new Promise((r) => setTimeout(r, 20));
@@ -136,13 +138,13 @@ async function main() {
     ok('the Duck Race: fifty in a group, real players together; not joined yet, shown last');
 
     const old = String(Number(raceOf(Date.now()).id) - 1);
-    await db.collection(PRE + 'duck_entries').doc(`${old}_${a.id}`).set({ race: old, playerId: a.id, group: `${old}_0`, points: 500, reachedAt: Timestamp.now(), name: 'Ayşe', avatar: 'crab' });
+    await db.collection(PRE + 'duck_entries').doc(`${old}_${a.id}`).set({ race: old, playerId: a.id, group: `${old}_0`, points: 500_000, reachedAt: Timestamp.now(), name: 'Ayşe', avatar: 'crab' });
     await db.collection(PRE + 'players').doc(a.id).update({ duckWaiting: old });
     const res = await call('GET', '/duck', undefined, a.token);
-    assert.deepEqual([res.json.result.place, res.json.result.points, res.json.result.prize.coins, res.json.result.rows.length], [1, 500, 2000, 50]);
+    assert.deepEqual([res.json.result.place, res.json.result.points, res.json.result.prize.coins, res.json.result.rows.length], [1, 500_000, 2000, 50]);
     assert.equal((await call('POST', '/duck/claim', { race: old }, a.token)).status, 200);
     assert.equal((await call('POST', '/duck/claim', { race: old }, a.token)).status, 409);
-    assert.equal((await call('GET', '/duck', undefined, a.token)).json.rows.find((r: any) => r.me).points, sum + 3);
+    assert.equal((await call('GET', '/duck', undefined, a.token)).json.rows.find((r: any) => r.me).points, ducks);
     ok('an ended race: its result waits, its prize is taken once, the new race goes on');
 
     /** A receipt as Unity hands it over, signed as Google signs it. */
