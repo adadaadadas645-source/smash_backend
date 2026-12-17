@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
+import { adsOf } from '../src/smashfestival/ads';
 import { allowedPassed, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
@@ -43,6 +44,8 @@ test('only what could have been played is taken', () => {
 
 test('the first ten have a prize', () => {
   assert.equal(prizeOf('duck', 1)!.coins, 2000);
+  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('week', n)!.coins), [200, 150, 100, 50]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('month', n)!.coins), [1000, 600, 400, 100]);
   assert.deepEqual(prizeOf('month', 4), prizeOf('month', 10));
   assert.equal(prizeOf('week', 11), null);
   assert.equal(prizeOf('week', 0), null);
@@ -113,4 +116,13 @@ test("Apple's two answers: production first, unknown only when neither knows it"
   assert.equal(bothAnswers(gone, gone).kind, 'not_found');
   assert.equal(bothAnswers(gone, away).kind, 'unavailable');
   assert.equal(bothAnswers(away, gone).kind, 'unavailable');
+});
+
+test("ads: off without an app key; a document's fields win, a senseless one is left out", () => {
+  const none = adsOf('ios', undefined);
+  assert.deepEqual([none.enabled, none.interFrequency, none.interOnEveryTry, none.continueBalls, none.shopVideos], [false, 120, false, 3, false]);
+  const set = adsOf('ios', { appKey: 'abc', rewarded: { normal: 'r1', fallback: 'r3' }, interFrequency: 'soon', continueBalls: 4 });
+  assert.deepEqual([set.enabled, set.rewarded, set.interFrequency, set.continueBalls], [true, { normal: 'r1', high: '', fallback: 'r3' }, 120, 4]);
+  assert.equal(adsOf('ios', { appKey: 'abc', enabled: false }).enabled, false);
+  assert.equal(adsOf('android', { }).enabled, false);
 });

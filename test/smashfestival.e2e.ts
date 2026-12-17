@@ -77,6 +77,9 @@ async function main() {
     ok('players join; the country comes from the address, not from the phone');
 
     assert.equal((await call('GET', '/me')).status, 401);
+    const ads = await call('GET', '/config/ads/ios');
+    assert.deepEqual([ads.status, ads.json.enabled, ads.json.interFrequency], [200, false, 120]);
+    assert.equal((await call('GET', '/config/ads/windows')).status, 404);
     assert.equal((await call('GET', `http://127.0.0.1:${PORT}/api/v1/players/me`, undefined, a.token)).status, 401);
     const again = await call('POST', '/auth/token', { playerId: a.id, deviceSecret: a.deviceSecret });
     assert.equal(again.status, 200);
@@ -132,7 +135,7 @@ async function main() {
       }
     }
     const home = await call('GET', '/me', undefined, a.token, TR);
-    assert.deepEqual(home.json.prizes.map((p: any) => [p.kind, p.place, p.prize.coins]), [['week', 2, 1000], ['month', 2, 3000]]);
+    assert.deepEqual(home.json.prizes.map((p: any) => [p.kind, p.place, p.prize.coins]), [['week', 2, 150], ['month', 2, 600]]);
     const month = { kind: 'month', period: periodBefore('month', Date.now()).id };
     assert.equal((await call('POST', '/prizes/claim', { kind: 'month', period: '2020-01' }, a.token)).status, 409);
     const [x, y] = await Promise.all([call('POST', '/prizes/claim', month, a.token), call('POST', '/prizes/claim', month, a.token)]);
@@ -166,6 +169,13 @@ async function main() {
     assert.equal((await call('POST', '/duck/claim', { race: old }, a.token)).status, 409);
     assert.equal((await call('GET', '/duck', undefined, a.token)).json.rows.find((r: any) => r.me).points, ducks);
     ok('an ended race: its result waits, its prize is taken once, the new race goes on');
+
+    const deniz = await join('Deniz', US, 10);
+    await rest(deniz.id);
+    await db.collection(PRE + 'players').doc(deniz.id).update({ duckRace: old, duckStep: 3 });
+    const fresh = await call('POST', '/wins', { passed: 12, firstTry: [11, 12] }, deniz.token);
+    assert.equal(fresh.json.duck, pointsOf(11) + pointsOf(12) * 10, JSON.stringify(fresh.json));
+    ok('a new race begins at x1, whatever the last one ended with');
 
     /** A receipt as Unity hands it over, signed as Google signs it. */
     const receipt = (productId: string, token: string, more: Record<string, unknown> = {}, forged = false) => {

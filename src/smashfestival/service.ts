@@ -31,7 +31,7 @@ export interface Player {
   /** The Duck Race joined last, and an earlier one whose result was not seen yet. */
   duckRace?: string | null;
   duckWaiting?: string | null;
-  /** The multiplier's step (rules.ts, MULTIPLIERS) the next level is played at. */
+  /** The multiplier's step (rules.ts, MULTIPLIERS) the next level of the race joined last is played at. */
   duckStep?: number;
   /** Monthly Champion's Cups: { first, second, third }. */
   cups?: { first: number; second: number; third: number };
@@ -245,7 +245,8 @@ export const service = {
       const hidden = p.hidden || hides;
       let points = 0;
       let ducks = 0;
-      let step = p.duckStep ?? 0;
+      // A new race begins at x1.
+      let step = ds.exists ? (p.duckStep ?? 0) : 0;
       for (let n = p.passed + 1; n <= passed; n++) {
         points += pointsOf(n);
         const got = ducksOf(pointsOf(n), first.has(n), step);

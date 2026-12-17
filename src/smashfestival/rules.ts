@@ -69,8 +69,8 @@ export type Prize = { coins: number; rockets: number; lifeMinutes: number; cup?:
 const prize = (coins: number, rockets: number, lifeMinutes: number, cup = false): Prize => ({ coins, rockets, lifeMinutes, ...(cup ? { cup } : {}) });
 
 const PRIZES: Record<Kind | 'duck', [Prize, Prize, Prize, Prize]> = {
-  month: [prize(5000, 5, 180, true), prize(3000, 3, 120, true), prize(2000, 2, 60, true), prize(1000, 1, 30)],
-  week: [prize(2000, 3, 60), prize(1000, 2, 30), prize(500, 1, 30), prize(200, 1, 15)],
+  month: [prize(1000, 5, 180, true), prize(600, 3, 120, true), prize(400, 2, 60, true), prize(100, 1, 30)],
+  week: [prize(200, 3, 60), prize(150, 2, 30), prize(100, 1, 30), prize(50, 1, 15)],
   duck: [prize(2000, 0, 0), prize(1000, 0, 0), prize(500, 0, 0), prize(100, 0, 0)],
 };
 

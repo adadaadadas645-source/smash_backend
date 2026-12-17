@@ -19,6 +19,7 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_purchases_ios/{sha256 of Apple's original transaction id} the same on the App Store
  * smash_festival_usernames/{username, lower case} whose the username is (accounts: account.ts)
  * smash_festival_saves/{player}              the game's save in the cloud, as the phone keeps it
+ * smash_festival_config/ads_{ios|android}  the ads' ids and numbers, when changed from those in ads.ts
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
  * SMASH_FESTIVAL_PREFIX is only for tests.
@@ -38,6 +39,7 @@ export const sf = {
   purchasesIos: at('purchases_ios'),
   usernames: at('usernames'),
   saves: at('saves'),
+  config: at('config'),
   logs: at('logs'),
 };
 

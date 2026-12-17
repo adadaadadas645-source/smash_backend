@@ -6,6 +6,8 @@ import { safePlayerName } from '../services/profile';
 import { currentContext } from '../utils/context';
 import { errorInfo } from '../utils/safeLog';
 import { account, deletePage, saveSchema } from './account';
+import { sfAdsPlatform } from './ads';
+import { sfAds } from './adsStore';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
 import { verifySfPurchase } from './purchases';
@@ -28,6 +30,7 @@ import { dropOldLogs, sfLog } from './store';
  * PUT  /me/save        { rev, keys }          → { rev }                 (409 stale_save when a newer one is stored)
  * DELETE /me                                  → { deleted: true }       (the player and all that is theirs, for good)
  * GET, POST /account/delete                   the same from a web page, with the username and password (Google Play asks for one)
+ * GET  /config/ads/ios|android                → the ads' ids and numbers (ads.ts); no token, it says nothing about anyone
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
@@ -92,6 +95,13 @@ export function createSmashFestivalRouter(): Router {
       if (!(err instanceof AppError)) throw err;
       res.status(err.status).type('html').send(deletePage(err.code === 'account_locked' ? 'locked' : 'wrong', username));
     }
+  }));
+
+  r.get('/config/ads/:platform', asyncRoute(async (req, res) => {
+    const platform = sfAdsPlatform.safeParse(req.params.platform);
+    if (!platform.success) throw new AppError(404, 'not_found');
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ success: true, ...(await sfAds(platform.data)) });
   }));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
