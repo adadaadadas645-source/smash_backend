@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
-import { LEVELS, pointsOf } from '../src/smashfestival/levels';
+import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { allowedPassed, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
@@ -20,7 +20,9 @@ test('levels are worth 1, 2 and 3', () => {
   const n = [0, 0, 0, 0];
   for (let i = 1; i <= 1000; i++) n[pointsOf(i)]++;
   assert.deepEqual(n, [0, 705, 197, 98]);
-  assert.equal(pointsOf(1001), pointsOf(1));
+  assert.equal(new Set(LOOP).size, 930);
+  assert.deepEqual([1000, 1001, 1002, 1003, 1004, 1005, 1930, 1931].map(playedAs), [1000, 138, 66, 702, 907, 801, 570, 138]);
+  for (let i = 1001; i <= 3000; i++) assert.equal(pointsOf(i), pointsOf(playedAs(i)));
 });
 
 test('more points first; on the same points, the earlier', () => {
