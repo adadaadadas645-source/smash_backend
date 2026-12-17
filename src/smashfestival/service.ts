@@ -13,7 +13,7 @@ import { sf, sfLog } from './store';
 type Ts = FirebaseFirestore.Timestamp;
 export type Scope = 'world' | 'country';
 
-interface Player {
+export interface Player {
   playerId: string;
   deviceSecretHash: string;
   name: string;
@@ -35,6 +35,13 @@ interface Player {
   duckStep?: number;
   /** Monthly Champion's Cups: { first, second, third }. */
   cups?: { first: number; second: number; third: number };
+  /** The account (account.ts): the name from then on, and how many times it moved to another phone. */
+  username?: string;
+  usernameKey?: string;
+  passwordHash?: string;
+  gen?: number;
+  failedLogins?: number;
+  lockedUntil?: Ts | null;
 }
 
 /**
@@ -55,10 +62,14 @@ interface Row {
 export type RowOut = { rank: number; name: string; avatar: string; points: number; country?: string; me?: boolean };
 
 const TOP = 50;
+/** The lasting board shows far more. It changes slowly, so it is read again only every few minutes. */
+const TOP_ALL = 1000;
 /** A country's list gives prizes only once this many play in it (else anyone alone would be its champion). */
 const COUNTRY_PRIZE_FROM = 20;
 
-const topCache = new TtlCache<Array<RowOut & { playerId: string }>>(10_000, 600);
+type Listed = RowOut & { playerId: string };
+const topCache = new TtlCache<Listed[]>(10_000, 600);
+const longCache = new TtlCache<Listed[]>(5 * 60_000, 60);
 const rankCache = new TtlCache<{ rank: number; points: number } | null>(10_000, 50_000);
 const championCache = new TtlCache<unknown>(10 * 60_000, 300);
 const groupCache = new TtlCache<Racer[]>(5_000, 3000);
@@ -75,7 +86,7 @@ function rowOf(p: Pick<Player, 'playerId' | 'name' | 'avatar' | 'country'>, peri
 
 /** The places of one list, the first TOP. */
 function top(from: FirebaseFirestore.CollectionReference, list: string, limit = TOP) {
-  return topCache.getOrLoad(`${from.id}|${list}|${limit}`, async () => {
+  return (limit > TOP ? longCache : topCache).getOrLoad(`${from.id}|${list}|${limit}`, async () => {
     const snap = await from.orderBy(new FieldPath('order', list), 'desc').limit(limit).get();
     return snap.docs.map((d, i) => {
       const r = d.data() as Row;
@@ -94,7 +105,25 @@ async function rankIn(from: FirebaseFirestore.CollectionReference, list: string,
   });
 }
 
-const publicPlayer = (p: Player) => ({ playerId: p.playerId, name: p.name, avatar: p.avatar, country: p.country, passed: p.passed, cups: p.cups ?? { first: 0, second: 0, third: 0 } });
+/** The long list may be minutes old: the player's own row is put where they are now. */
+function withMe(rows: Listed[], p: Player, mine: { rank: number; points: number } | null): Listed[] {
+  const others = rows.filter((r) => r.playerId !== p.playerId);
+  if (mine) {
+    const from = (test: (r: Listed) => boolean) => ((i) => (i < 0 ? others.length : i))(others.findIndex(test));
+    const at = Math.min(Math.max(mine.rank - 1, from((r) => r.points <= mine.points)), from((r) => r.points < mine.points));
+    others.splice(at, 0, { rank: 0, playerId: p.playerId, name: p.name, avatar: p.avatar, points: mine.points, ...(p.country ? { country: p.country } : {}) });
+  }
+  return others.slice(0, TOP_ALL).map((r, i) => ({ ...r, rank: i + 1 }));
+}
+
+/** Every list is read again: someone is gone from them. */
+export function forgetBoards(): void {
+  topCache.clear();
+  longCache.clear();
+  groupCache.clear();
+}
+
+export const publicPlayer = (p: Player) => ({ playerId: p.playerId, username: p.username ?? '', name: p.name, avatar: p.avatar, country: p.country, passed: p.passed, cups: p.cups ?? { first: 0, second: 0, third: 0 } });
 
 async function load(playerId: string): Promise<Player> {
   const snap = await sf.players().doc(playerId).get();
@@ -131,9 +160,12 @@ export const service = {
 
   async signIn(playerId: string, secret: string) {
     const snap = await sf.players().doc(playerId).get();
-    if (!snap.exists || !deviceSecretMatches(secret, snap.get('deviceSecretHash'))) throw new AppError(401, 'invalid_credentials');
+    if (!snap.exists || !deviceSecretMatches(secret, snap.get('deviceSecretHash'))) {
+      // Only opening the account on another phone changes the secret: this one is told so, not made a new player with the same coins.
+      throw new AppError(401, (snap.get('gen') ?? 0) > 0 ? 'session_replaced' : 'invalid_credentials');
+    }
     if (snap.get('banned')) throw new AppError(403, 'player_banned');
-    return publicPlayer(snap.data() as Player);
+    return { player: publicPlayer(snap.data() as Player), gen: (snap.get('gen') as number | undefined) ?? 0 };
   },
 
   /** The player, once a launch: the country fixed if it was not yet, and the prizes waiting. */
@@ -153,7 +185,8 @@ export const service = {
 
   async profile(playerId: string, input: { name?: string; avatar?: string }) {
     const p = await load(playerId);
-    const next = { ...p, name: input.name ?? p.name, avatar: input.avatar ?? p.avatar };
+    // With an account the name is the username, for good.
+    const next = { ...p, name: p.username ?? input.name ?? p.name, avatar: input.avatar ?? p.avatar };
     if (next.name === p.name && next.avatar === p.avatar) return publicPlayer(p);
     await sf.players().doc(playerId).update({ name: next.name, avatar: next.avatar });
     await this.rewriteRows(next);
@@ -220,7 +253,7 @@ export const service = {
         step = got.step;
       }
       const was = (s: FirebaseFirestore.DocumentSnapshot) => (s.exists ? (s.get('points') as number) : 0);
-      const result = { passed, added: passed - p.passed, week: was(ws) + points, month: was(ms) + points, duck: was(ds) + ducks, strike, hides };
+      const result = { passed, added: passed - p.passed, week: was(ws) + points, month: was(ms) + points, duck: was(ds) + ducks, strike, hides, country: p.country };
       if (points === 0 && !strike) return result;
 
       const player: Record<string, unknown> = { passed, strikes, hidden };
@@ -250,11 +283,12 @@ export const service = {
       return result;
     });
     if (done.added > 0) {
-      for (const [from, list, id] of [[sf.leaderboard(), 'world', playerId], [sf.weekly(), `${week.id}_world`, refs.week.id], [sf.monthly(), `${month.id}_world`, refs.month.id]] as const) rankCache.delete(`${from.id}|${list}|${id}`);
+      for (const where of ['world', done.country ?? 'world'])
+        for (const [from, period, id] of [[sf.leaderboard(), null, playerId], [sf.weekly(), week.id, refs.week.id], [sf.monthly(), month.id, refs.month.id]] as const) rankCache.delete(`${from.id}|${listName(period, where)}|${id}`);
       sfLog('levels_won', playerId, { passed: done.passed, added: done.added, week: done.week, month: done.month, duck: done.duck });
     }
     if (done.strike) sfLog(done.hides ? 'player_hidden' : 'suspect_claim', playerId, { claimed, taken: done.passed }, 'warn');
-    if (done.hides) topCache.clear();
+    if (done.hides) forgetBoards();
     return { passed: done.passed, week: done.week, month: done.month, duck: done.duck };
   },
 
@@ -266,7 +300,8 @@ export const service = {
     const period = kind === 'all' ? null : periodOf(kind, now);
     const from = kind === 'all' ? sf.leaderboard() : table(kind);
     const list = listName(period?.id ?? null, scope === 'world' ? 'world' : p.country!);
-    const [rows, mine] = await Promise.all([top(from, list), rankIn(from, list, period ? `${period.id}_${playerId}` : playerId)]);
+    const [listed, mine] = await Promise.all([top(from, list, period ? TOP : TOP_ALL), rankIn(from, list, period ? `${period.id}_${playerId}` : playerId)]);
+    const rows = period ? listed : withMe(listed, p, mine);
     const inTop = rows.find((r) => r.playerId === playerId);
     return {
       rows: rows.map(({ playerId: id, ...r }) => (id === playerId ? { ...r, me: true } : r)),

@@ -1,10 +1,11 @@
-import { NextFunction, Request, Response, Router } from 'express';
+import { NextFunction, Request, Response, Router, urlencoded } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
 import { safePlayerName } from '../services/profile';
 import { currentContext } from '../utils/context';
 import { errorInfo } from '../utils/safeLog';
+import { account, deletePage, saveSchema } from './account';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
 import { verifySfPurchase } from './purchases';
@@ -20,6 +21,13 @@ import { dropOldLogs, sfLog } from './store';
  *
  * POST /auth/register  { deviceSecret, name, avatar, passed, locale? } → { token, expiresAt, player }
  * POST /auth/token     { playerId, deviceSecret }                      → the same
+ * POST /auth/recover   { username, password, deviceSecret }           → the same, with save: { rev, keys } | null
+ *   (the account opened on this phone: the old phone's tokens stop working, 401 session_replaced)
+ * POST /me/account     { username, password } → { player }              (once: 409 username_taken / account_exists)
+ * GET  /me/save                               → { save: { rev, keys } | null }
+ * PUT  /me/save        { rev, keys }          → { rev }                 (409 stale_save when a newer one is stored)
+ * DELETE /me                                  → { deleted: true }       (the player and all that is theirs, for good)
+ * GET, POST /account/delete                   the same from a web page, with the username and password (Google Play asks for one)
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
@@ -58,12 +66,32 @@ export function createSmashFestivalRouter(): Router {
   r.post('/auth/register', limit(3_600_000, 60), asyncRoute(async (req, res) => {
     const b = registerBody.parse(req.body);
     const player = await service.register({ ...b, ipCountry: countryOfRequest(req), phoneCountry: countryOfLocale(b.locale) });
-    res.status(201).json({ success: true, ...issueToken(player.playerId), player });
+    res.status(201).json({ success: true, ...issueToken(player.playerId, 0), player });
   }));
   r.post('/auth/token', limit(900_000, 120), asyncRoute(async (req, res) => {
     const b = tokenBody.parse(req.body);
-    const player = await service.signIn(b.playerId, b.deviceSecret);
-    res.json({ success: true, ...issueToken(player.playerId), player });
+    const { player, gen } = await service.signIn(b.playerId, b.deviceSecret);
+    res.json({ success: true, ...issueToken(player.playerId, gen), player });
+  }));
+  r.post('/auth/recover', limit(900_000, 20), asyncRoute(async (req, res) => {
+    const b = z.object({ username: z.string().max(64), password: z.string().max(64), deviceSecret: secret }).parse(req.body);
+    const { player, gen, save } = await account.recover(b.username, b.password, b.deviceSecret);
+    res.json({ success: true, ...issueToken(player.playerId, gen), player, save });
+  }));
+
+  r.get('/account/delete', (_req, res) => {
+    res.type('html').send(deletePage());
+  });
+  r.post('/account/delete', limit(900_000, 20), urlencoded({ extended: false, limit: '4kb' }), asyncRoute(async (req, res) => {
+    const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 64) : '');
+    const username = text(req.body?.username);
+    try {
+      await account.removeWithPassword(username, text(req.body?.password));
+      res.type('html').send(deletePage('done', username));
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      res.status(err.status).type('html').send(deletePage(err.code === 'account_locked' ? 'locked' : 'wrong', username));
+    }
   }));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
@@ -74,6 +102,20 @@ export function createSmashFestivalRouter(): Router {
   r.patch('/me', limit(60_000, 20, true), asyncRoute<SfRequest>(async (req, res) => {
     const b = z.object({ name: name.optional(), avatar: avatar.optional() }).parse(req.body);
     res.json({ success: true, player: await service.profile(req.playerId, b) });
+  }));
+  r.delete('/me', limit(3_600_000, 20, true), asyncRoute<SfRequest>(async (req, res) => {
+    await account.remove(req.playerId, 'game');
+    res.json({ success: true, deleted: true });
+  }));
+  r.post('/me/account', limit(3_600_000, 20, true), asyncRoute<SfRequest>(async (req, res) => {
+    const b = z.object({ username: z.string().max(64), password: z.string().max(64) }).parse(req.body);
+    res.json({ success: true, player: await account.create(req.playerId, b.username, b.password) });
+  }));
+  r.get('/me/save', limit(60_000, 20, true), asyncRoute<SfRequest>(async (req, res) => {
+    res.json({ success: true, save: await account.save(req.playerId) });
+  }));
+  r.put('/me/save', limit(60_000, 20, true), asyncRoute<SfRequest>(async (req, res) => {
+    res.json({ success: true, rev: await account.keep(req.playerId, req.tokenGen, saveSchema.parse(req.body)) });
   }));
   r.post('/wins', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
     const b = z.object({ passed, firstTry: z.array(z.number().int()).max(1000).default([]) }).parse(req.body);
@@ -116,7 +158,7 @@ export function createSmashFestivalRouter(): Router {
     }
     if (err instanceof AppError) {
       if (err.status !== 401 && err.status !== 409) sfLog('refused', (req as SfRequest).playerId, { error: err.code, path: req.path }, 'warn');
-      res.status(err.status).json({ success: false, error: err.code, requestId });
+      res.status(err.status).json({ success: false, error: err.code, ...(err.details ? { details: err.details } : {}), requestId });
       return;
     }
     sfLog('error', (req as SfRequest).playerId, { path: req.path, error: errorInfo(err) as unknown as Record<string, unknown> }, 'error');

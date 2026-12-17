@@ -88,11 +88,11 @@ async function main() {
     let sum = 0;
     for (let n = 11; n <= 25; n++) sum += pointsOf(n);
     // 11 at x1, 12 at x10; 13 was lost before, so 14 would be at x10 but was lost too, and so on to 25, back at x10.
-    const ducks = (pointsOf(11) + 1) + (pointsOf(12) + 1) * 10 + (sum - pointsOf(11) - pointsOf(12) - pointsOf(25)) + (pointsOf(25) + 1) * 10;
+    const ducks = pointsOf(11) + pointsOf(12) * 10 + (sum - pointsOf(11) - pointsOf(12) - pointsOf(25)) + pointsOf(25) * 10;
     assert.deepEqual([wa.json.passed, wa.json.week, wa.json.month, wa.json.duck], [25, sum, sum, ducks], JSON.stringify(wa.json));
     const twice = await call('POST', '/wins', { passed: 25, firstTry: [11, 12, 25] }, a.token);
     assert.deepEqual([twice.json.passed, twice.json.week, twice.json.duck], [25, sum, ducks]);
-    ok('points: plain 1, hard 2, super hard 3, a first try +1, the race times the multiplier; sent twice, counted once; levels from before do not count');
+    ok('points: plain 1, hard 2, super hard 3, the race times the multiplier; sent twice, counted once; levels from before do not count');
 
     await call('POST', '/wins', { passed: 25 }, b.token);
     await new Promise((r) => setTimeout(r, 20));
@@ -234,6 +234,83 @@ async function main() {
     assert.equal((await db.collection(PRE + 'purchases').get()).docs.some((d) => d.get('apple')), false);
     assert.ok(signedWell);
     ok('App Store: a restored Remove Ads comes along; all in a collection of its own');
+
+    // Accounts: a list of its own country, so nothing read before is in the way.
+    const DE = '91.0.0.1';
+    const d = await join('Dora', DE, 100);
+    assert.equal(d.player.country, 'DE');
+    for (let from = 0; from < 1200; from += 400) {
+      const batch = db.batch();
+      for (let i = from; i < from + 400; i++) batch.set(db.collection(PRE + 'leaderboard').doc(`seed${i}`), { playerId: `seed${i}`, name: `S${i}`, avatar: 'crab', country: 'DE', points: 2000 - i, order: { DE: orderKey(2000 - i, Date.now()) } });
+      await batch.commit();
+    }
+    const low = (await call('GET', '/boards?kind=all&scope=country', undefined, d.token)).json;
+    assert.deepEqual([low.rows.length, low.rows[999].rank, low.rows.some((r: any) => r.me), low.me.rank, low.me.points], [1000, 1000, false, 1201, 100]);
+    await db.collection(PRE + 'players').doc(d.id).update({ passed: 1490 });
+    await rest(d.id);
+    assert.equal((await call('POST', '/wins', { passed: 1500, firstTry: [] }, d.token)).json.passed, 1500);
+    await new Promise((r) => setTimeout(r, 200));
+    const high = (await call('GET', '/boards?kind=all&scope=country', undefined, d.token)).json;
+    const mine = high.rows.find((r: any) => r.me);
+    assert.deepEqual([high.rows.length, mine.rank, high.me.rank, mine.points, high.rows[mine.rank].points], [1000, 502, 502, 1500, 1499]);
+    assert.ok(high.rows.every((r: any, i: number) => r.rank === i + 1 && (i === 0 || high.rows[i - 1].points >= r.points)));
+    for (let i = 0; i < 60; i++) await db.collection(PRE + 'weekly').doc(`w${i}`).set({ playerId: `w${i}`, name: 'W', avatar: 'crab', country: 'DE', points: 5000 + i, order: { [`${new Date(Date.now() - ((new Date().getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10)}_DE`]: 5000 + i } });
+    assert.equal((await call('GET', '/boards?kind=week&scope=country', undefined, d.token)).json.rows.length, 50);
+    ok('the lasting list shows a thousand, the player in their place at once; the week still fifty');
+
+    const made = await call('POST', '/me/account', { username: 'Dora_99', password: 'secret1' }, d.token);
+    assert.deepEqual([made.status, made.json.player.username, made.json.player.name, made.json.player.passwordHash], [200, 'Dora_99', 'Dora_99', undefined], JSON.stringify(made.json));
+    assert.equal((await call('POST', '/me/account', { username: 'Other', password: 'secret1' }, d.token)).json.error, 'account_exists');
+    assert.equal((await call('POST', '/me/account', { username: 'dora_99', password: 'secret1' }, a.token)).json.error, 'username_taken');
+    assert.equal((await call('POST', '/me/account', { username: 'a b', password: 'secret1' }, a.token)).status, 400);
+    assert.equal((await call('POST', '/me/account', { username: 'Ayse', password: '123' }, a.token)).status, 400);
+    assert.equal((await call('PATCH', '/me', { name: 'Elsewhere', avatar: 'crab' }, d.token)).json.player.name, 'Dora_99');
+    const stored = (await db.collection(PRE + 'players').doc(d.id).get()).data()!;
+    assert.ok(stored.passwordHash.startsWith('scrypt$') && !JSON.stringify(stored).includes('secret1'));
+    ok('an account: the username once and for good, unique whatever its case, the password only as a hash');
+
+    const keys = { bs_level: '1501', bs_coins: '1234', bs_rockets: '4', bs_power_wand: '2', bs_player_name: 'Döra "x"' };
+    assert.equal((await call('GET', '/me/save', undefined, d.token)).json.save, null);
+    assert.equal((await call('PUT', '/me/save', { rev: 3, keys }, d.token)).json.rev, 3);
+    const staleSave = await call('PUT', '/me/save', { rev: 3, keys }, d.token);
+    assert.deepEqual([staleSave.status, staleSave.json.error, staleSave.json.details.rev], [409, 'stale_save', 3]);
+    assert.equal((await call('PUT', '/me/save', { rev: 4, keys: { other: '1' } }, d.token)).status, 400);
+    const kept = (await db.collection(PRE + 'saves').doc(d.id).get()).data()!;
+    assert.deepEqual([kept.level, kept.coins, kept.boosters], [1501, 1234, { rocket: 4, wand: 2, giant: 0, unlimited: 0 }]);
+    ok('the save: kept whole, an older one refused');
+
+    const phone2 = randomBytes(32).toString('hex');
+    assert.equal((await call('POST', '/auth/recover', { username: 'Dora_99', password: 'wrong', deviceSecret: phone2 })).json.error, 'invalid_credentials');
+    assert.equal((await call('POST', '/auth/recover', { username: 'nobody', password: 'wrong', deviceSecret: phone2 })).json.error, 'invalid_credentials');
+    const back = await call('POST', '/auth/recover', { username: 'DORA_99', password: 'secret1', deviceSecret: phone2 });
+    assert.deepEqual([back.status, back.json.player.playerId, back.json.player.passed, back.json.save], [200, d.id, 1500, { rev: 3, keys }], JSON.stringify(back.json));
+    assert.deepEqual([(await call('GET', '/me', undefined, d.token)).json.error, (await call('POST', '/auth/token', { playerId: d.id, deviceSecret: d.deviceSecret })).json.error], ['session_replaced', 'session_replaced']);
+    assert.equal((await call('PUT', '/me/save', { rev: 4, keys }, back.json.token)).status, 200);
+    const renewed = await call('POST', '/auth/token', { playerId: d.id, deviceSecret: phone2 });
+    assert.equal((await call('GET', '/me', undefined, renewed.json.token)).json.player.username, 'Dora_99');
+    ok('opened on another phone: the save comes back, the old phone is told it moved');
+
+    for (let i = 0; i < 5; i++) await call('POST', '/auth/recover', { username: 'Dora_99', password: 'guess', deviceSecret: phone2 });
+    assert.equal((await call('POST', '/auth/recover', { username: 'Dora_99', password: 'secret1', deviceSecret: phone2 })).json.error, 'account_locked');
+    await db.collection(PRE + 'players').doc(d.id).update({ lockedUntil: null });
+    ok('five wrong passwords close it for a while');
+
+    assert.equal((await call('DELETE', '/me', undefined, renewed.json.token)).json.deleted, true);
+    for (const c2 of ['players', 'leaderboard', 'weekly', 'monthly', 'duck_entries', 'prizes', 'saves', 'usernames']) {
+      const left = (await db.collection(PRE + c2).get()).docs.filter((x2) => x2.id.includes(d.id) || x2.get('playerId') === d.id);
+      assert.equal(left.length, 0, c2);
+    }
+    assert.equal((await call('GET', '/me', undefined, renewed.json.token)).json.error, 'player_not_found');
+    const e = await join('Eve', DE);
+    assert.equal((await call('POST', '/me/account', { username: 'Dora_99', password: 'secret2' }, e.token)).status, 200);
+    const page = async (password: string) => {
+      const r = await fetch(`${API}/account/delete`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ username: 'Dora_99', password }) });
+      return [r.status, (await r.text()).includes('is deleted')];
+    };
+    assert.ok((await (await fetch(`${API}/account/delete`)).text()).includes('Delete your Smash Festival account'));
+    assert.deepEqual([await page('no'), await page('secret2')], [[401, false], [200, true]]);
+    assert.equal((await db.collection(PRE + 'players').doc(e.id).get()).exists, false);
+    ok('deleted for good from the game and from the web page, the username free again');
 
     assert.equal((await call('POST', '/wins', { passed: 'x' }, a.token)).status, 400);
     assert.equal((await call('GET', '/nothing', undefined, a.token)).status, 404);

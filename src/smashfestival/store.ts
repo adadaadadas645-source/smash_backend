@@ -17,6 +17,8 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_prizes/{kind}_{period}_{player} a prize taken (each once)
  * smash_festival_purchases/{sha256 of the store's token} a purchase on Google Play checked, and what it gave (each once)
  * smash_festival_purchases_ios/{sha256 of Apple's original transaction id} the same on the App Store
+ * smash_festival_usernames/{username, lower case} whose the username is (accounts: account.ts)
+ * smash_festival_saves/{player}              the game's save in the cloud, as the phone keeps it
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
  * SMASH_FESTIVAL_PREFIX is only for tests.
@@ -34,6 +36,8 @@ export const sf = {
   prizes: at('prizes'),
   purchases: at('purchases'),
   purchasesIos: at('purchases_ios'),
+  usernames: at('usernames'),
+  saves: at('saves'),
   logs: at('logs'),
 };
 

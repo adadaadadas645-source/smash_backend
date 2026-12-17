@@ -83,14 +83,13 @@ export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
 
 export const RACE_HOURS = 48;
 export const RACERS = 50;
-export const FIRST_TRY_BONUS = 1;
 /** What a level's ducks are multiplied by: one step up with every level won, back to the first when one is lost. */
 export const MULTIPLIERS = [1, 10, 50, 100];
 
-/** The ducks of one level won, and the step the next one is played at. A level not won at the first try was lost before. */
+/** The ducks of one level won: its points times the multiplier of that moment, nothing more; and the step the next one is played at. A level not won at the first try was lost before. */
 export function ducksOf(points: number, firstTry: boolean, step: number): { ducks: number; step: number } {
   const at = firstTry ? Math.min(Math.max(0, step), MULTIPLIERS.length - 1) : 0;
-  return { ducks: (points + (firstTry ? FIRST_TRY_BONUS : 0)) * MULTIPLIERS[at], step: Math.min(at + 1, MULTIPLIERS.length - 1) };
+  return { ducks: points * MULTIPLIERS[at], step: Math.min(at + 1, MULTIPLIERS.length - 1) };
 }
 
 /** Races follow one another, 48 hours each, the same for everyone; the first began on 1 January 2026. */

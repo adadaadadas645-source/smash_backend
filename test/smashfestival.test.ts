@@ -56,8 +56,8 @@ test('the multiplier goes up with every win: x1, x10, x50, x100; a lost level st
     step = d.step;
     return d.ducks;
   });
-  assert.deepEqual(got, [2, 20, 100, 200, 200, 1, 20]);
-  assert.equal(ducksOf(3, true, 3).ducks, 400);
+  assert.deepEqual(got, [1, 10, 50, 100, 100, 1, 10]);
+  assert.equal(ducksOf(3, true, 3).ducks, 300);
 });
 
 test('a race lasts 48 hours and a group is always full', () => {
