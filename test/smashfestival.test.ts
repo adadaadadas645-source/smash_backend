@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SF_PRODUCTS } from '../src/smashfestival/catalog';
+import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, pointsOf } from '../src/smashfestival/levels';
 import { allowedPassed, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
@@ -92,4 +92,23 @@ test("Google's errors: only a purchase it does not know is turned down", async (
   assert.equal(playError(404, { error: { message: 'The purchase token was not found.' } }).kind, 'not_found');
   assert.equal(playError(404, { error: { message: 'No application was found for the given package name.' } }).kind, 'unavailable');
   for (const s of [401, 403, 500, undefined]) assert.equal(playError(s, null).kind, 'unavailable');
+});
+
+test('App Store ids carry the app before them', () => {
+  assert.equal(findSfIosProduct('com.blocks.boom.pack_starter')?.rocket, 2);
+  assert.equal(findSfIosProduct('com.blocks.boom.remove_ads')?.once, true);
+  assert.equal(findSfIosProduct('pack_starter'), undefined);
+  assert.equal(findSfIosProduct('com.blocks.boom.gold_1000'), undefined);
+});
+
+test("Apple's two answers: production first, unknown only when neither knows it", async () => {
+  const { bothAnswers } = await import('../src/smashfestival/apple');
+  const known = (environment: string) => ({ kind: 'ok' as const, transaction: { transactionId: '1', bundleId: 'b', productId: 'p', environment } });
+  const gone = { kind: 'not_found' as const };
+  const away = { kind: 'unavailable' as const, reason: 'no_permission' };
+  assert.deepEqual(bothAnswers(known('Production'), known('Sandbox')), known('Production'));
+  assert.deepEqual(bothAnswers(away, known('Sandbox')), known('Sandbox'));
+  assert.equal(bothAnswers(gone, gone).kind, 'not_found');
+  assert.equal(bothAnswers(gone, away).kind, 'unavailable');
+  assert.equal(bothAnswers(away, gone).kind, 'unavailable');
 });

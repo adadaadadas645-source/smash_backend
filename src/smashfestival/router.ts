@@ -8,6 +8,7 @@ import { errorInfo } from '../utils/safeLog';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
 import { verifySfPurchase } from './purchases';
+import { verifySfIosPurchase } from './purchasesIos';
 import { AVATARS } from './rules';
 import { service } from './service';
 import { dropOldLogs, sfLog } from './store';
@@ -27,7 +28,8 @@ import { dropOldLogs, sfLog } from './store';
  * POST /prizes/claim   { kind, period }       → { place, prize, … }
  * GET  /duck                                  → { race, endsInMs, rows, result }
  * POST /duck/claim     { race }              → { race, place, prize }
- * POST /purchases/verify { productId?, receipt } → { status, grant, productId, tokenHash, contents, … }
+ * POST /purchases/verify { productId?, receipt } → { status, grant, productId, tokenHash, contents, … }       (Google Play)
+ * POST /purchases/ios/verify { productId?, transactionId } → the same                                        (App Store)
  */
 const limit = (windowMs: number, max: number, perPlayer = false) =>
   rateLimit({
@@ -97,6 +99,11 @@ export function createSmashFestivalRouter(): Router {
   r.post('/purchases/verify', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
     const b = z.object({ productId: z.string().max(64).optional(), receipt: z.string().min(20).max(20_000) }).parse(req.body);
     res.json({ success: true, ...(await verifySfPurchase(req.playerId, b)) });
+  }));
+
+  r.post('/purchases/ios/verify', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
+    const b = z.object({ productId: z.string().max(128).optional(), transactionId: z.string().regex(/^\d{1,32}$/) }).parse(req.body);
+    res.json({ success: true, ...(await verifySfIosPurchase(req.playerId, b)) });
   }));
 
   r.use((_req, _res, next) => next(new AppError(404, 'not_found')));

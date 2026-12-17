@@ -102,19 +102,7 @@ export async function verifySfPurchase(playerId: string, input: { receipt: strin
     appVersion: currentContext()?.appVersion ?? null,
     requestId: currentContext()?.requestId ?? null,
   };
-  const raced = await db.runTransaction(async (tx) => {
-    const again = await tx.get(ref);
-    if (again.exists) return again;
-    tx.create(ref, record);
-    if (!fault)
-      tx.update(sf.players().doc(playerId), {
-        purchaseCount: FieldValue.increment(1),
-        lastPurchaseAt: FieldValue.serverTimestamp(),
-        lastPurchaseProduct: product.id,
-        ...(product.noAds ? { noAds: true } : {}),
-      });
-    return null;
-  });
+  const raced = await writeOnce(ref, record, playerId, fault ? null : product);
   if (raced) return fromRecord(raced, playerId, product, base);
 
   if (fault) {
@@ -125,8 +113,25 @@ export async function verifySfPurchase(playerId: string, input: { receipt: strin
   return { ...base, orderId, status: 'granted', grant: true, environment, verifiedBy, contents: product };
 }
 
+/** The purchase's one document, and the buyer's count when it was given; what was already there when another was faster. */
+export function writeOnce(ref: FirebaseFirestore.DocumentReference, record: Record<string, unknown>, playerId: string, given: SfProduct | null) {
+  return db.runTransaction(async (tx) => {
+    const again = await tx.get(ref);
+    if (again.exists) return again;
+    tx.create(ref, record);
+    if (given)
+      tx.update(sf.players().doc(playerId), {
+        purchaseCount: FieldValue.increment(1),
+        lastPurchaseAt: FieldValue.serverTimestamp(),
+        lastPurchaseProduct: given.id,
+        ...(given.noAds ? { noAds: true } : {}),
+      });
+    return null;
+  });
+}
+
 /** Asked about before: answered from what was written then. */
-async function fromRecord(
+export async function fromRecord(
   snap: FirebaseFirestore.DocumentSnapshot,
   playerId: string,
   product: SfProduct,
@@ -141,7 +146,7 @@ async function fromRecord(
     return { ...common, status: 'rejected', grant: false, reason: 'already_used', contents: null };
   }
   if (!mine) {
-    // Remove Ads after a new install: the same Google account owns it, so it comes along to the new player.
+    // Remove Ads after a new install: the same store account owns it, so it comes along to the new player.
     await snap.ref.update({ owners: FieldValue.arrayUnion(playerId), playerId, movedAt: FieldValue.serverTimestamp() });
     if (product.noAds) await sf.players().doc(playerId).update({ noAds: true });
     sfLog('purchase_moved', playerId, { ...base, from: rec.playerId });

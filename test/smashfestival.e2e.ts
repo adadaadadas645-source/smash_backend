@@ -4,18 +4,23 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createSign, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createSign, generateKeyPairSync, randomBytes, verify } from 'node:crypto';
+import { createServer } from 'node:http';
 import path from 'node:path';
 
 const PORT = 4978;
 const API = `http://127.0.0.1:${PORT}/api/v1/smash-festival`;
 const PRE = `e2e${Date.now()}_smash_festival_`;
 const KPRE = `e2e${Date.now()}_kingdom_`;
+const APPLE = 4977;
+const appleKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const play = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const env = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), LOG_LEVEL: 'error',
   FIRESTORE_EMULATOR_HOST: process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085', FIREBASE_PROJECT_ID: 'demo-kingdom', FIREBASE_SERVICE_ACCOUNT_KEY: '',
   JWT_SECRET: randomBytes(32).toString('hex'), DEVICE_SECRET_PEPPER: randomBytes(16).toString('hex'), SMASH_FESTIVAL_PREFIX: PRE, COLLECTION_PREFIX: KPRE,
+  SMASH_FESTIVAL_APPLE_IAP_KEY_ID: 'TESTKEY', SMASH_FESTIVAL_APPLE_IAP_ISSUER_ID: 'test-issuer', SMASH_FESTIVAL_IOS_BUNDLE_ID: 'com.test.smash',
+  SMASH_FESTIVAL_APPLE_IAP_PRIVATE_KEY: appleKey.privateKey.export({ format: 'pem', type: 'pkcs8' }) as string, SMASH_FESTIVAL_APPLE_TEST_HOST: `http://127.0.0.1:${APPLE}`,
   GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: '', SMASH_FESTIVAL_PLAY_SERVICE_ACCOUNT_KEY: '', SMASH_FESTIVAL_PLAY_LICENSE_KEY: play.publicKey.export({ format: 'der', type: 'spki' }).toString('base64'),
 };
 Object.assign(process.env, env);
@@ -28,7 +33,22 @@ async function call(method: string, p: string, body?: unknown, token?: string, i
   return { status: res.status, json: (await res.json()) as any };
 }
 
+/** Apple's server, played here: `sold` is what it knows, `down` makes it fail. */
+const sold = new Map<string, { env: string; t: Record<string, unknown> }>();
+let down = false;
+let signedWell = true;
+const apple = createServer((req, res) => {
+  const [head, body, sig] = (req.headers.authorization ?? '').replace('Bearer ', '').split('.');
+  const jwt = JSON.parse(Buffer.from(body, 'base64url').toString());
+  signedWell &&= jwt.bid === 'com.test.smash' && jwt.aud === 'appstoreconnect-v1' && verify('sha256', Buffer.from(`${head}.${body}`), { key: appleKey.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url'));
+  const [, env, id] = /^\/(production|sandbox)\/inApps\/v1\/transactions\/(\d+)$/.exec(req.url ?? '') ?? [];
+  const one = sold.get(id);
+  res.statusCode = down ? 500 : one?.env === env ? 200 : 404;
+  res.end(res.statusCode === 200 ? JSON.stringify({ signedTransactionInfo: `e30.${Buffer.from(JSON.stringify(one!.t)).toString('base64url')}.x` }) : '{}');
+});
+
 async function main() {
+  await new Promise<void>((r) => apple.listen(APPLE, '127.0.0.1', r));
   const { db, Timestamp } = await import('../src/firebase');
   const { pointsOf } = await import('../src/smashfestival/levels');
   const { orderKey, periodBefore, raceOf } = await import('../src/smashfestival/rules');
@@ -179,6 +199,42 @@ async function main() {
     assert.equal((await db.collection(PRE + 'players').doc(b.id).get()).get('noAds'), true);
     ok('Remove Ads comes along to a new install; the player keeps count of the purchases');
 
+    /** Sold on the App Store: what Apple will say about it. */
+    const sell = (id: string, productId: string, more: Record<string, unknown> = {}, env = 'production') => {
+      sold.set(id, { env, t: { transactionId: id, originalTransactionId: id, bundleId: 'com.test.smash', productId: `com.blocks.boom.${productId}`, purchaseDate: Date.now(), environment: env === 'production' ? 'Production' : 'Sandbox', ...more } });
+      return id;
+    };
+    const ios = async (transactionId: string, token: string) => {
+      const got = await call('POST', '/purchases/ios/verify', { transactionId }, token);
+      return [got.status, got.json.status, got.json.grant, got.json.reason];
+    };
+    assert.equal((await call('POST', '/purchases/ios/verify', { transactionId: '100' })).status, 401);
+    const iosFirst = await call('POST', '/purchases/ios/verify', { transactionId: sell('101', 'pack_medium') }, a.token);
+    assert.deepEqual([iosFirst.json.status, iosFirst.json.environment, iosFirst.json.contents.id, iosFirst.json.contents.giant], ['granted', 'production', 'pack_medium', 3], JSON.stringify(iosFirst.json));
+    assert.deepEqual(await ios('101', a.token), [200, 'already_granted', true, undefined]);
+    assert.deepEqual(await ios('101', b.token), [200, 'rejected', false, 'already_used']);
+    sell('102', 'coins_5000', {}, 'sandbox');
+    assert.deepEqual((await Promise.all([1, 2, 3].map(() => ios('102', a.token)))).map((x2) => x2[1]).sort(), ['already_granted', 'already_granted', 'granted']);
+    assert.deepEqual(await ios('999', a.token), [200, 'rejected', false, 'apple_unknown_transaction']);
+    assert.deepEqual(await ios(sell('103', 'coins_1000', { bundleId: 'com.puzzle.royalsmash' }), a.token), [200, 'rejected', false, 'wrong_bundle']);
+    assert.equal((await ios(sell('104', 'coins_1000', { productId: 'coins_1000' }), a.token))[0], 400);
+    assert.equal((await ios('not-a-number', a.token))[0], 400);
+    assert.deepEqual(await ios(sell('105', 'coins_1000', { revocationDate: Date.now() }), a.token), [200, 'rejected', false, 'refunded']);
+    sell('101', 'pack_medium', { revocationDate: Date.now() });
+    assert.deepEqual(await ios('101', a.token), [200, 'rejected', false, 'refunded']);
+    down = true;
+    assert.equal((await ios(sell('106', 'coins_1000'), a.token))[0], 503);
+    down = false;
+    assert.deepEqual(await ios('106', a.token), [200, 'granted', true, undefined]);
+    ok('App Store: given once, nothing for a forged, foreign or refunded one; Apple away: asked again later');
+    assert.deepEqual(await ios(sell('107', 'remove_ads'), c.token), [200, 'granted', true, undefined]);
+    assert.deepEqual(await ios(sell('108', 'remove_ads', { originalTransactionId: '107' }), a.token), [200, 'already_granted', true, undefined]);
+    const iosDocs = await db.collection(PRE + 'purchases_ios').get();
+    assert.equal(iosDocs.size, 5);
+    assert.equal((await db.collection(PRE + 'purchases').get()).docs.some((d) => d.get('apple')), false);
+    assert.ok(signedWell);
+    ok('App Store: a restored Remove Ads comes along; all in a collection of its own');
+
     assert.equal((await call('POST', '/wins', { passed: 'x' }, a.token)).status, 400);
     assert.equal((await call('GET', '/nothing', undefined, a.token)).status, 404);
     await new Promise((r) => setTimeout(r, 5000));
@@ -192,6 +248,7 @@ async function main() {
     console.log('\nAll good.');
   } finally {
     server.kill('SIGTERM');
+    apple.close();
   }
   process.exit(0);
 }

@@ -43,3 +43,11 @@ export const SF_PRODUCTS: SfProduct[] = [
 ];
 
 export const findSfProduct = (id: string): SfProduct | undefined => SF_PRODUCTS.find((x) => x.id === id);
+
+/**
+ * On the App Store a product id is one of a kind in the whole developer account, and the other game
+ * already has pack_starter and remove_ads: there every id of this game carries this before it.
+ */
+export const IOS_PREFIX = 'com.blocks.boom.';
+export const findSfIosProduct = (id: string): SfProduct | undefined =>
+  id.startsWith(IOS_PREFIX) ? findSfProduct(id.slice(IOS_PREFIX.length)) : undefined;
