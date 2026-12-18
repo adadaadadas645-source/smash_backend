@@ -66,6 +66,9 @@ export type RowOut = { rank: number; name: string; avatar: string; points: numbe
 const TOP = 50;
 /** The lasting board shows far more. It changes slowly, so it is read again only every few minutes. */
 const TOP_ALL = 1000;
+/** How many ended weeks and months back a prize not taken still waits (the boards' rows are kept longer than this). */
+const PRIZE_KEPT: Record<Kind, number> = { week: 8, month: 3 };
+
 /** A country's list gives prizes only once this many play in it (else anyone alone would be its champion). */
 const COUNTRY_PRIZE_FROM = 20;
 
@@ -181,7 +184,7 @@ export const service = {
     }
     await sf.players().doc(playerId).update(update);
     if (update.country) await this.rewriteRows(p);
-    const waiting = (await Promise.all([this.waiting(p, 'week'), this.waiting(p, 'month')])).filter((x) => x !== null);
+    const waiting = (await Promise.all([this.waitingAll(p, 'week'), this.waitingAll(p, 'month')])).flat();
     return { player: publicPlayer(p), prizes: waiting };
   },
 
@@ -332,9 +335,22 @@ export const service = {
     return { country: p.country, months };
   },
 
-  /** The prize of the week or month that ended last, when there is one and it was not taken: for the better of the two places. */
-  async waiting(p: Player, kind: Kind): Promise<{ kind: Kind; period: string; place: number; scope: Scope; points: number; prize: Prize } | null> {
-    const period = periodBefore(kind, Date.now()).id;
+  /** The ended weeks or months whose prize can still be taken: a player back after a while still gets theirs. */
+  periodsBack(kind: Kind, now: number): string[] {
+    const out: string[] = [];
+    let at = periodBefore(kind, now);
+    for (let i = 0; i < PRIZE_KEPT[kind]; i++, at = periodBefore(kind, at.startsAt)) out.push(at.id);
+    return out;
+  },
+
+  /** Every prize of those not taken yet, the oldest first. */
+  async waitingAll(p: Player, kind: Kind) {
+    const all = await Promise.all(this.periodsBack(kind, Date.now()).map((period) => this.waiting(p, kind, period)));
+    return all.filter((x) => x !== null).reverse();
+  },
+
+  /** The prize of one ended week or month, when there is one and it was not taken: for the better of the two places. */
+  async waiting(p: Player, kind: Kind, period: string): Promise<{ kind: Kind; period: string; place: number; scope: Scope; points: number; prize: Prize } | null> {
     const id = `${period}_${p.playerId}`;
     const [row, taken] = await db.getAll(table(kind).doc(id), sf.prizes().doc(`${kind}_${id}`));
     if (!row.exists || taken.exists) return null;
@@ -358,7 +374,7 @@ export const service = {
 
   async claim(playerId: string, kind: Kind, period: string) {
     const p = await load(playerId);
-    const w = await this.waiting(p, kind);
+    const w = this.periodsBack(kind, Date.now()).includes(period) ? await this.waiting(p, kind, period) : null;
     if (w?.period !== period) throw new AppError(409, 'nothing_to_claim');
     const ref = sf.prizes().doc(`${kind}_${w.period}_${playerId}`);
     await db.runTransaction(async (tx) => {
