@@ -84,6 +84,8 @@ export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
 // ── The Duck Race ──────────────────────────────────────────────────────────
 
 export const RACE_HOURS = 48;
+/** The Duck Race opens at this level: the levels before it bring no ducks (the game shows it locked till then). */
+export const DUCK_FROM = 36;
 export const RACERS = 50;
 /** What a level's ducks are multiplied by: one step up with every level won, back to the first when one is lost. */
 export const MULTIPLIERS = [1, 10, 50, 100];

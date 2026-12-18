@@ -5,7 +5,7 @@ import { TtlCache } from '../utils/ttlCache';
 import { FieldPath } from 'firebase-admin/firestore';
 import { pointsOf } from './levels';
 import {
-  allowedPassed, ducksOf, FIRST_MAX, HIDE_AFTER, Kind, MAX_STEP, orderKey, periodBefore, periodOf,
+  allowedPassed, DUCK_FROM, ducksOf, FIRST_MAX, HIDE_AFTER, Kind, MAX_STEP, orderKey, periodBefore, periodOf,
   Prize, prizeOf, raceOf, raceOfId, RACERS, Racer, raceRows, SUSPECT_MARGIN,
 } from './rules';
 import { sf, sfLog } from './store';
@@ -254,6 +254,7 @@ export const service = {
       let step = ds.exists ? (p.duckStep ?? 0) : 0;
       for (let n = p.passed + 1; n <= passed; n++) {
         points += pointsOf(n);
+        if (n < DUCK_FROM) continue;
         const got = ducksOf(pointsOf(n), first.has(n), step);
         ducks += got.ducks;
         step = got.step;
