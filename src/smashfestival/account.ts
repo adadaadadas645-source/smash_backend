@@ -122,7 +122,7 @@ export const account = {
   async remove(playerId: string, how: 'game' | 'web'): Promise<void> {
     const snap = await playerRef(playerId).get();
     if (!snap.exists) throw new AppError(401, 'player_not_found');
-    const own = await Promise.all([sf.weekly(), sf.monthly(), sf.duckEntries(), sf.prizes()].map((from) => from.where('playerId', '==', playerId).select().get()));
+    const own = await Promise.all([sf.weekly(), sf.monthly(), sf.duckEntries(), sf.prizes(), sf.levelResults()].map((from) => from.where('playerId', '==', playerId).select().get()));
     const refs = [sf.leaderboard().doc(playerId), sf.saves().doc(playerId), ...own.flatMap((s) => s.docs.map((d) => d.ref))];
     const key = snap.get('usernameKey') as string | undefined;
     if (key) refs.push(sf.usernames().doc(key));

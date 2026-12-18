@@ -44,13 +44,13 @@ test('only what could have been played is taken', () => {
 
 test('the first ten have a prize', () => {
   assert.equal(prizeOf('duck', 1)!.coins, 2000);
-  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('week', n)!.coins), [200, 150, 100, 50]);
-  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('month', n)!.coins), [1000, 600, 400, 100]);
-  assert.deepEqual(prizeOf('month', 4), prizeOf('month', 10));
+  assert.deepEqual([1, 2, 3].map((n) => prizeOf('week', n)!.coins), [100, 75, 50]);
+  assert.deepEqual([1, 2, 3].map((n) => prizeOf('month', n)!.coins), [300, 200, 150]);
+  assert.equal(prizeOf('month', 4), null); // only the first three
+  assert.equal(prizeOf('week', 10), null);
   assert.equal(prizeOf('week', 11), null);
   assert.equal(prizeOf('week', 0), null);
   assert.equal(prizeOf('month', 3)!.cup, true);
-  assert.equal(prizeOf('month', 4)!.cup, undefined);
 });
 
 test('the multiplier goes up with every win: x1, x10, x50, x100; a lost level starts it again', () => {
@@ -127,4 +127,38 @@ test("ads: off without an app key; a document's fields win, a senseless one is l
   const own = [adsOf('ios', undefined), adsOf('android', undefined)];
   for (const a of own) assert.ok(a.enabled && a.appKey && a.interstitial.normal && a.rewarded.normal);
   assert.notEqual(own[0].appKey, own[1].appKey);
+});
+
+import { FACTOR_MAX, FACTOR_MIN, levelResultSchema, nextSkill, Skill, SKILL_FROM, SKILL_START, spareOf } from '../src/smashfestival/skillRules';
+
+const result = (o: Record<string, unknown>) =>
+  levelResultSchema.parse({ level: 20, won: true, ballsGiven: 30, ballsLeft: 3, shots: 27, blocksTotal: 120, blocksLeft: 0, ...o });
+
+test('spare: balls left at a win, less those added and the powers used; a loss is below zero', () => {
+  assert.equal(spareOf(result({ ballsLeft: 15 })), 0.5);
+  assert.equal(spareOf(result({ ballsLeft: 15, extraBalls: 3, powers: { wand: 1 } })), 10 / 30);
+  assert.ok(spareOf(result({ won: false, ballsLeft: 0, blocksLeft: 12 })) < -0.15);
+  assert.equal(spareOf(result({ won: false, ballsLeft: 0, blocksLeft: 120 })), -1);
+});
+
+test('a player who wins with many balls left is dealt fewer, one who runs out more, within limits', () => {
+  let good: Skill = SKILL_START;
+  for (let i = 0; i < 30; i++) good = nextSkill(good, result({ ballsLeft: 12 }));
+  assert.ok(good.factor >= FACTOR_MIN && good.factor <= 0.75); // 30 balls become 22
+  assert.equal(good.wins, 30);
+
+  let weak: Skill = SKILL_START;
+  for (let i = 0; i < 30; i++) weak = nextSkill(weak, result({ won: false, ballsLeft: 0, blocksLeft: 20 }));
+  assert.equal(weak.factor, FACTOR_MAX);
+
+  let right: Skill = SKILL_START;
+  for (let i = 0; i < 30; i++) right = nextSkill(right, result({ ballsLeft: 4 }));
+  assert.ok(Math.abs(right.factor - 1) < 0.05);
+
+  let fresh: Skill = SKILL_START;
+  for (let i = 0; i < SKILL_FROM - 1; i++) fresh = nextSkill(fresh, result({ ballsLeft: 25 }));
+  assert.equal(fresh.factor, 1); // too few to say
+  fresh = nextSkill(fresh, result({ ballsLeft: 25 }));
+  assert.ok(fresh.factor >= 0.9 && fresh.factor < 1); // a step at a time
+  assert.ok(fresh.rate > 0);
 });

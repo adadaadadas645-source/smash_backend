@@ -69,13 +69,15 @@ export type Prize = { coins: number; rockets: number; lifeMinutes: number; cup?:
 const prize = (coins: number, rockets: number, lifeMinutes: number, cup = false): Prize => ({ coins, rockets, lifeMinutes, ...(cup ? { cup } : {}) });
 
 const PRIZES: Record<Kind | 'duck', [Prize, Prize, Prize, Prize]> = {
-  month: [prize(1000, 5, 180, true), prize(600, 3, 120, true), prize(400, 2, 60, true), prize(100, 1, 30)],
-  week: [prize(200, 3, 60), prize(150, 2, 30), prize(100, 1, 30), prize(50, 1, 15)],
+  month: [prize(300, 2, 60, true), prize(200, 1, 30, true), prize(150, 1, 15, true), prize(0, 0, 0)],
+  week: [prize(100, 1, 30), prize(75, 1, 15), prize(50, 0, 15), prize(0, 0, 0)],
   duck: [prize(2000, 0, 0), prize(1000, 0, 0), prize(500, 0, 0), prize(100, 0, 0)],
 };
 
-/** The first ten have one: the 1st, the 2nd, the 3rd, and the 4th to the 10th alike. */
+/** The week's and the month's first three have one; the Duck Race's first ten (the 4th to the 10th alike). */
 export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
+  // The week and the month: only the first three. The Duck Race: the first ten, from the 4th on the same.
+  if (kind !== 'duck') return place < 1 || place > 3 ? null : PRIZES[kind][place - 1];
   return place < 1 || place > 10 ? null : PRIZES[kind][Math.min(place, 4) - 1];
 }
 

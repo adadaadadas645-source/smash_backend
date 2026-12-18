@@ -14,6 +14,7 @@ import { verifySfPurchase } from './purchases';
 import { verifySfIosPurchase } from './purchasesIos';
 import { AVATARS } from './rules';
 import { service } from './service';
+import { levelResultSchema, skill, dropOldResults } from './skill';
 import { dropOldLogs, sfLog } from './store';
 
 /**
@@ -34,6 +35,7 @@ import { dropOldLogs, sfLog } from './store';
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
+ * POST /levels/result  { level, won, balls…, blocks…, powers… } → { plan: { factor, rate, n } }   (skill.ts)
  * GET  /boards?kind=all|week|month&scope=world|country → { rows, me, country, endsInMs }
  * GET  /champions?scope=world|country         → { months: [ { month, rows } ] }
  * POST /prizes/claim   { kind, period }       → { place, prize, … }
@@ -131,6 +133,9 @@ export function createSmashFestivalRouter(): Router {
     const b = z.object({ passed, firstTry: z.array(z.number().int()).max(1000).default([]) }).parse(req.body);
     res.json({ success: true, ...(await service.wins(req.playerId, b.passed, b.firstTry)) });
   }));
+  r.post('/levels/result', limit(60_000, 60, true), asyncRoute<SfRequest>(async (req, res) => {
+    res.json({ success: true, ...(await skill.result(req.playerId, levelResultSchema.parse(req.body))) });
+  }));
   r.get('/boards', asyncRoute<SfRequest>(async (req, res) => {
     const q = z.object({ kind: z.enum(['all', 'week', 'month']), scope }).parse(req.query);
     res.json({ success: true, ...(await service.board(req.playerId, q.kind, q.scope)) });
@@ -176,5 +181,6 @@ export function createSmashFestivalRouter(): Router {
   });
 
   setInterval(() => void dropOldLogs().catch(() => undefined), 6 * 3_600_000).unref();
+  setInterval(() => void dropOldResults().catch(() => undefined), 6 * 3_600_000).unref();
   return r;
 }

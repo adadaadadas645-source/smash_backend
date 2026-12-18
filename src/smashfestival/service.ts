@@ -35,6 +35,8 @@ export interface Player {
   duckStep?: number;
   /** Monthly Champion's Cups: { first, second, third }. */
   cups?: { first: number; second: number; third: number };
+  /** How well they play, and the balls they are dealt (skill.ts). */
+  skill?: import('./skill').Skill;
   /** The account (account.ts): the name from then on, and how many times it moved to another phone. */
   username?: string;
   usernameKey?: string;

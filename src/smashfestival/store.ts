@@ -19,6 +19,7 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_purchases_ios/{sha256 of Apple's original transaction id} the same on the App Store
  * smash_festival_usernames/{username, lower case} whose the username is (accounts: account.ts)
  * smash_festival_saves/{player}              the game's save in the cloud, as the phone keeps it
+ * smash_festival_level_results/{auto}        a level finished: balls, blocks, powers, continues (skill.ts), kept 120 days
  * smash_festival_config/ads_{ios|android}  the ads' ids and numbers, when changed from those in ads.ts
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
@@ -41,6 +42,7 @@ export const sf = {
   saves: at('saves'),
   config: at('config'),
   logs: at('logs'),
+  levelResults: at('level_results'),
 };
 
 const DAY = 86_400_000;
