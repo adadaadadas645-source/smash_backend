@@ -5,7 +5,7 @@ import { col, FieldValue, Timestamp } from '../firebase';
 import { currentContext } from '../utils/context';
 import { logBusinessEvent, logger, logSecurityEvent } from '../utils/logger';
 import { AppleTransaction, checkTransaction } from './appStore';
-import { findProduct, Product } from './catalog';
+import { resolveProduct, Product } from './catalog';
 import { dbLog } from './logStore';
 
 /**
@@ -84,9 +84,9 @@ export function transactionIdOf(input: { receipt?: string; transactionId?: strin
 }
 
 export const iosPurchaseService = {
-  async verify(playerId: string, input: { receipt?: string; transactionId?: string; productId?: string }): Promise<IosVerifyAnswer> {
+  async verify(playerId: string, input: { receipt?: string; transactionId?: string; productId?: string; offer?: string }): Promise<IosVerifyAnswer> {
     const transactionId = transactionIdOf(input);
-    const logData = { store: 'app_store', transactionId, claimedProductId: input.productId };
+    const logData = { store: 'app_store', transactionId, claimedProductId: input.productId, offer: input.offer };
     logger.info(logData, 'purchase ios: verify started');
     dbLog.event('purchase_ios_verify_started', logData, playerId);
 
@@ -118,7 +118,7 @@ export const iosPurchaseService = {
       logSecurityEvent('purchase_ios_product_mismatch', data);
       dbLog.security('purchase_ios_product_mismatch', data, playerId);
     }
-    const product = findProduct(t.productId);
+    const product = resolveProduct(t.productId, input.offer);
     if (!product) throw new AppError(400, 'unknown_product', `Unknown product ${t.productId}`);
 
     const ref = col.purchasesIos().doc(tokenHash);
@@ -164,6 +164,8 @@ export const iosPurchaseService = {
         if (product.coins > 0) playerUpdate.purchasedCoins = FieldValue.increment(product.coins);
         if (product.giant > 0) playerUpdate.purchasedGiant = FieldValue.increment(product.giant);
         if (product.bombs > 0) playerUpdate.purchasedBombs = FieldValue.increment(product.bombs);
+        if (product.wand > 0) playerUpdate.purchasedWand = FieldValue.increment(product.wand);
+        if (product.unlimited > 0) playerUpdate.purchasedUnlimited = FieldValue.increment(product.unlimited);
         tx.update(col.players().doc(playerId), playerUpdate);
       });
     } catch (err) {

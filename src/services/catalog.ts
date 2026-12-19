@@ -11,12 +11,16 @@ export interface Product {
   noAdsMin: number;
   giant: number;
   bombs: number;
+  wand: number;
+  unlimited: number;
+  /** Set when bought as an offer (OFFERS): what is granted is the offer's, the store product its base. */
+  offer?: string;
 }
 
 const H = 60;
 const D = 24 * 60;
 
-const p = (id: string, coins: number, heartsMin = 0, noAdsMin = 0, giant = 0, bombs = 0, once = false): Product => ({ id, once, coins, heartsMin, noAdsMin, giant, bombs });
+const p = (id: string, coins: number, heartsMin = 0, noAdsMin = 0, giant = 0, bombs = 0, once = false, wand = 0, unlimited = 0): Product => ({ id, once, coins, heartsMin, noAdsMin, giant, bombs, wand, unlimited });
 
 export const PRODUCTS: Record<string, Product> = Object.fromEntries(
   [
@@ -27,13 +31,14 @@ export const PRODUCTS: Record<string, Product> = Object.fromEntries(
     p('gold_50000', 50000),
     p('gold_100000', 100000),
     p('pack_starter', 1000, H, H, 1, 1),
-    p('pack_gunner', 2000, 30, 0, 1, 0),
-    p('pack_cannonball', 3000, 2 * H, 0, 2, 1),
-    p('pack_siege', 10000, 3 * H, 0, 4, 2),
-    p('pack_powder', 20000, 8 * H, 0, 6, 3),
-    p('pack_fortress', 60000, 12 * H, 7 * D, 12, 6),
-    p('pack_legend', 70000, 24 * H, -1, 15, 10),
-    p('offer_welcome', 1000, 2 * H, H, 2, 2),
+    p('pack_gunner', 2000, 30, 0, 1, 0, false, 1, 0),
+    p('pack_cannonball', 3000, 2 * H, 0, 1, 1, false, 1, 1),
+    p('pack_siege', 10000, 3 * H, 0, 2, 2, false, 2, 2),
+    p('pack_powder', 20000, 8 * H, 0, 3, 3, false, 3, 3),
+    p('pack_fortress', 60000, 12 * H, 7 * D, 6, 6, false, 6, 6),
+    p('pack_legend', 70000, 24 * H, -1, 10, 10, false, 10, 10),
+    // The Comeback Offer under "Continue?" (+5 balls in the game): 1000 coins and 2 rockets.
+    p('offer_welcome', 1000, 0, 0, 0, 2),
     // The two offers under "Continue?" in a level (each also adds +5 balls there, in the game only).
     p('offer_royal_deal', 0, H, 0, 2, 2),
     p('offer_special', 1000, 0, 0, 1, 0),
@@ -56,3 +61,31 @@ export const PRODUCTS: Record<string, Product> = Object.fromEntries(
 );
 
 export const findProduct = (id: string): Product | null => PRODUCTS[id] ?? null;
+
+/**
+ * The packs under "Continue?" (ShopCatalog.Offers in the game, +5 balls there): no store products of their
+ * own, each is bought as its `base` product (the store charges that price) and the game sends the offer's
+ * id along. Only the offers of that base are taken, so an offer can never be had through another product.
+ */
+export const OFFERS: Record<string, { base: string; grant: Omit<Product, 'id' | 'once' | 'offer'> }> = {
+  offer_rocket: { base: 'offer_royal_deal', grant: g(2500, { bombs: 3 }) },
+  offer_magic: { base: 'offer_royal_deal', grant: g(2500, { wand: 3 }) },
+  offer_giant: { base: 'offer_royal_deal', grant: g(2500, { giant: 3 }) },
+  offer_unlimited: { base: 'offer_royal_deal', grant: g(2500, { unlimited: 3 }) },
+  offer_coins_1000: { base: 'offer_welcome', grant: g(1000) },
+  offer_coins_2500: { base: 'offer_special', grant: g(2500) },
+  offer_coins_5000: { base: 'gold_5000', grant: g(5000) },
+};
+
+function g(coins: number, x: Partial<Pick<Product, 'giant' | 'bombs' | 'wand' | 'unlimited'>> = {}) {
+  return { coins, heartsMin: 0, noAdsMin: 0, giant: x.giant ?? 0, bombs: x.bombs ?? 0, wand: x.wand ?? 0, unlimited: x.unlimited ?? 0 };
+}
+
+/** What a purchase of store product `id` grants: the offer's contents when `offer` is one of its offers, else the product's. */
+export const resolveProduct = (id: string, offer?: string): Product | null => {
+  const product = findProduct(id);
+  if (!product || !offer) return product;
+  const o = Object.prototype.hasOwnProperty.call(OFFERS, offer) ? OFFERS[offer] : undefined;
+  if (!o || o.base !== id) return product;
+  return { id, once: product.once, ...o.grant, offer };
+};

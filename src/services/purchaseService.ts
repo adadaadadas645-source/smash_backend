@@ -4,7 +4,7 @@ import { AppError } from '../middleware/errorHandler';
 import { col, FieldValue, Timestamp } from '../firebase';
 import { currentContext } from '../utils/context';
 import { logBusinessEvent, logger, logSecurityEvent } from '../utils/logger';
-import { findProduct, Product } from './catalog';
+import { resolveProduct, Product } from './catalog';
 import { checkProductPurchase, googlePlayConfigured, ProductPurchase } from './googlePlay';
 import { dbLog } from './logStore';
 import { parseUnityReceipt, signatureValid } from './receipt';
@@ -65,13 +65,13 @@ const envOf = (purchaseType: number | undefined): VerifyAnswer['environment'] =>
   purchaseType === undefined ? 'production' : purchaseType === 0 ? 'test' : purchaseType === 1 ? 'promo' : 'unknown';
 
 export const purchaseService = {
-  async verify(playerId: string, input: { receipt: string; productId?: string }): Promise<VerifyAnswer> {
+  async verify(playerId: string, input: { receipt: string; productId?: string; offer?: string }): Promise<VerifyAnswer> {
     const parsed = parseUnityReceipt(input.receipt);
     const gp = parsed.purchase;
     const tokenHash = hashToken(gp.purchaseToken);
     const base = { productId: gp.productId, orderId: gp.orderId, tokenHash };
     const ctx = currentContext();
-    const logData = { productId: gp.productId, orderId: gp.orderId, tokenHash, claimedProductId: input.productId };
+    const logData = { productId: gp.productId, orderId: gp.orderId, tokenHash, claimedProductId: input.productId, offer: input.offer };
 
     logger.info(logData, 'purchase: verify started');
     dbLog.event('purchase_verify_started', logData, playerId);
@@ -85,7 +85,7 @@ export const purchaseService = {
       logSecurityEvent('purchase_product_mismatch', logData);
       dbLog.security('purchase_product_mismatch', logData, playerId);
     }
-    const product = findProduct(gp.productId);
+    const product = resolveProduct(gp.productId, input.offer);
     if (!product) throw new AppError(400, 'unknown_product', `Unknown product ${gp.productId}`);
 
     const ref = col.purchases().doc(tokenHash);
@@ -168,6 +168,8 @@ export const purchaseService = {
         if (product.coins > 0) playerUpdate.purchasedCoins = FieldValue.increment(product.coins);
         if (product.giant > 0) playerUpdate.purchasedGiant = FieldValue.increment(product.giant);
         if (product.bombs > 0) playerUpdate.purchasedBombs = FieldValue.increment(product.bombs);
+        if (product.wand > 0) playerUpdate.purchasedWand = FieldValue.increment(product.wand);
+        if (product.unlimited > 0) playerUpdate.purchasedUnlimited = FieldValue.increment(product.unlimited);
         tx.update(col.players().doc(playerId), playerUpdate);
       });
     } catch (err) {

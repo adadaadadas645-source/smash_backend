@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { test } from 'node:test';
 import { jwsPayload } from '../src/services/appStore';
-import { findProduct } from '../src/services/catalog';
+import { findProduct, resolveProduct } from '../src/services/catalog';
 import { transactionIdOf } from '../src/services/iosPurchaseService';
 import { allowedLevel, claimSuspect, COUNTRY_CHANGE_COOLDOWN_MS, HIDE_AFTER, MAX_STEP, shouldUpdateCountry } from '../src/services/leaderboardService';
 import { canAnswerRequest, canEditTeam, canKick, dailyQuotaExceeded, MAX_HELPS_PER_DAY, MAX_TEAM_CREATES_PER_DAY } from '../src/services/teamService';
@@ -88,9 +88,22 @@ test('cleanName: strips control and bidi marks, keeps 16 characters', () => {
 });
 
 test('catalog: the two offers of the "Continue?" popup, as the game gives them', () => {
-  assert.deepEqual(findProduct('offer_royal_deal'), { id: 'offer_royal_deal', once: false, coins: 0, heartsMin: 60, noAdsMin: 0, giant: 2, bombs: 2 });
-  assert.deepEqual(findProduct('offer_special'), { id: 'offer_special', once: false, coins: 1000, heartsMin: 0, noAdsMin: 0, giant: 1, bombs: 0 });
+  assert.deepEqual(findProduct('offer_royal_deal'), { id: 'offer_royal_deal', once: false, coins: 0, heartsMin: 60, noAdsMin: 0, giant: 2, bombs: 2, wand: 0, unlimited: 0 });
+  assert.deepEqual(findProduct('offer_special'), { id: 'offer_special', once: false, coins: 1000, heartsMin: 0, noAdsMin: 0, giant: 1, bombs: 0, wand: 0, unlimited: 0 });
+  assert.deepEqual(findProduct('offer_welcome'), { id: 'offer_welcome', once: false, coins: 1000, heartsMin: 0, noAdsMin: 0, giant: 0, bombs: 2, wand: 0, unlimited: 0 });
+  assert.deepEqual(findProduct('pack_siege'), { id: 'pack_siege', once: false, coins: 10000, heartsMin: 180, noAdsMin: 0, giant: 2, bombs: 2, wand: 2, unlimited: 2 });
   assert.equal(findProduct('offer_unknown'), null);
+});
+
+test('catalog: the "Continue?" offers are bought as their base product and grant their own contents', () => {
+  assert.deepEqual(resolveProduct('offer_royal_deal', 'offer_magic'), { id: 'offer_royal_deal', once: false, coins: 2500, heartsMin: 0, noAdsMin: 0, giant: 0, bombs: 0, wand: 3, unlimited: 0, offer: 'offer_magic' });
+  assert.deepEqual(resolveProduct('offer_welcome', 'offer_coins_1000'), { id: 'offer_welcome', once: false, coins: 1000, heartsMin: 0, noAdsMin: 0, giant: 0, bombs: 0, wand: 0, unlimited: 0, offer: 'offer_coins_1000' });
+  assert.equal(resolveProduct('gold_5000', 'offer_coins_5000')?.coins, 5000);
+  // An offer through another product, an unknown one or none: the product's own contents.
+  assert.deepEqual(resolveProduct('gold_1000', 'offer_coins_5000'), findProduct('gold_1000'));
+  assert.deepEqual(resolveProduct('offer_royal_deal', 'toString'), findProduct('offer_royal_deal'));
+  assert.deepEqual(resolveProduct('offer_royal_deal'), findProduct('offer_royal_deal'));
+  assert.equal(resolveProduct('offer_rocket', 'offer_rocket'), null);
 });
 
 test('tokens: issue and verify; a wrong secret fails', () => {

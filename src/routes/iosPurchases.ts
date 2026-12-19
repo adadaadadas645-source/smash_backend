@@ -18,6 +18,7 @@ import { iosPurchaseService } from '../services/iosPurchaseService';
 const verifySchema = z
   .object({
     productId: z.string().max(64).optional(),
+    offer: z.string().max(64).optional(),
     receipt: z.string().min(20).max(200_000).optional(),
     transactionId: z.string().regex(/^\d{1,32}$/).optional(),
   })
@@ -38,13 +39,14 @@ export function createIosPurchaseRouter(): Router {
         status: a.status,
         grant: a.grant,
         productId: a.productId,
+        offer: a.product?.offer ?? null,
         transactionId: a.transactionId,
         tokenHash: a.tokenHash,
         environment: a.environment,
         verifiedBy: a.verifiedBy,
         reason: a.reason,
         contents: a.product
-          ? { coins: a.product.coins, heartsMin: a.product.heartsMin, noAdsMin: a.product.noAdsMin, giant: a.product.giant, bombs: a.product.bombs }
+          ? { coins: a.product.coins, heartsMin: a.product.heartsMin, noAdsMin: a.product.noAdsMin, giant: a.product.giant, bombs: a.product.bombs, wand: a.product.wand, unlimited: a.product.unlimited }
           : null,
       });
     }),

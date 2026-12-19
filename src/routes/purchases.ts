@@ -32,13 +32,14 @@ export function createPurchaseRouter(): Router {
         status: a.status,
         grant: a.grant,
         productId: a.productId,
+        offer: a.product?.offer ?? null,
         orderId: a.orderId,
         tokenHash: a.tokenHash,
         environment: a.environment,
         verifiedBy: a.verifiedBy,
         reason: a.reason,
         contents: a.product
-          ? { coins: a.product.coins, heartsMin: a.product.heartsMin, noAdsMin: a.product.noAdsMin, giant: a.product.giant, bombs: a.product.bombs }
+          ? { coins: a.product.coins, heartsMin: a.product.heartsMin, noAdsMin: a.product.noAdsMin, giant: a.product.giant, bombs: a.product.bombs, wand: a.product.wand, unlimited: a.product.unlimited }
           : null,
       });
     }),
