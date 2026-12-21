@@ -144,10 +144,52 @@ export function botAt(race: Period, group: number, place: number, now: number): 
   };
 }
 
+// ── Bots that keep up with the players ──
+// The first bots of a group follow its best real player: each sits at its own share of the leader's ducks (78% to 97%),
+// a little further back just after the leader wins a level and creeping closer the longer the leader waits (about three
+// hours), so the list stays close and first place is always within reach of someone. A leader ahead of every bot of the
+// group on their own plays very well: no follower ever passes them. Otherwise the first follower may pass by up to 2%,
+// so first place has to be earned. The other bots keep their own ducks. Still the same for everyone who looks: it
+// depends only on the race, the group, the place, the time and the group's leader.
+
+/** Bots that follow the leader. */
+export const CHASERS = 6;
+/** Their shares of the leader's ducks, from the first follower down. */
+const CHASE_SHARE = [0.97, 0.94, 0.9, 0.86, 0.82, 0.78];
+/** How long the followers take to creep back up after the leader's last win. */
+const CREEP_MS = 3 * HOUR;
+
+type Lead = { points: number; reachedAt: number };
+
+/** `bot` as the `chase`th follower of `lead` (0 = the first); `strong`: the leader is ahead of every bot on their own. */
+export function chaseOf(bot: Racer, race: Period, group: number, place: number, now: number, lead: Lead, chase: number, strong: boolean): Racer {
+  if (chase < 0 || chase >= CHASERS || lead.points <= 0) return bot;
+  const part = (k: string) => (hash(`${race.id}|${group}|${place}|${k}`) % 10_000) / 10_000;
+  const at = Math.min(now, race.endsAt);
+  // 0 just after the leader's last win, 1 after CREEP_MS without one; each follower at its own speed.
+  const creep = Math.min(1, Math.max(0, (at - lead.reachedAt) / (CREEP_MS * (0.7 + 0.6 * part('creep')))));
+  const base = CHASE_SHARE[chase] - 0.02 + 0.04 * part('share');
+  const roof = strong ? 0.985 : chase === 0 ? 1.02 : 0.995;
+  const share = Math.min(roof, base - 0.05 + 0.09 * creep);
+  const follow = Math.floor(lead.points * share);
+  if (follow <= bot.points) return bot;
+  // Reached a little after the leader reached theirs, so a tie goes to the leader.
+  return { ...bot, points: follow, reachedAt: Math.min(race.endsAt, Math.max(lead.reachedAt + 60_000, bot.reachedAt)) };
+}
+
 /** A group as it stands: its players, the empty places filled, in order. */
 export function raceRows(race: Period, group: number, players: Racer[], now: number): Array<Racer & { rank: number }> {
   const rows = players.slice(0, RACERS);
-  for (let place = rows.length; place < RACERS; place++) rows.push(botAt(race, group, place, now));
+  let lead: Lead | undefined;
+  for (const p of rows) if (!p.bot && p.points > 0 && (!lead || p.points > lead.points)) lead = { points: p.points, reachedAt: p.reachedAt };
+  const first = rows.length;
+  const bots: Racer[] = [];
+  for (let place = first; place < RACERS; place++) bots.push(botAt(race, group, place, now));
+  if (lead) {
+    const strong = bots.every((b) => lead!.points > b.points);
+    for (let i = 0; i < Math.min(CHASERS, bots.length); i++) bots[i] = chaseOf(bots[i], race, group, first + i, now, lead, i, strong);
+  }
+  rows.push(...bots);
   rows.sort((a, b) => orderKey(b.points, b.reachedAt) - orderKey(a.points, a.reachedAt));
   return rows.map((r, i) => ({ ...r, rank: i + 1 }));
 }

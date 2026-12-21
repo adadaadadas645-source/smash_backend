@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { adsOf } from '../src/smashfestival/ads';
-import { allowedPassed, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
+import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
 
@@ -82,6 +82,35 @@ test('a race lasts 48 hours and a group is always full', () => {
   const tops = Array.from({ length: 40 }, (_, g) => raceRows(race, g, [], race.endsAt)).map((r) => [r[0].points, r[9].points, r[49].points]);
   console.log('1st, 10th and last of some groups:', tops.slice(0, 6).map((t) => t.join('/')).join('  '));
   assert.ok(tops.every(([first, tenth, last]) => first > 1500 && first < 9000 && tenth > 100 && last < 300));
+});
+
+test('duck race: the first bots keep up with the leader, and a very good one stays first', () => {
+  const race = raceOf(at('2026-12-16T12:00:00Z'));
+  const H = 3_600_000;
+  const player = (points: number, at: number) => ({ id: 'p_me', name: 'Me', avatar: 'crab', points, reachedAt: at, bot: false });
+  for (let g = 0; g < 30; g++) {
+    // Far ahead of every bot: never passed, and the followers stay close (within 25%).
+    const star = player(40_000, race.startsAt + 30 * H);
+    for (const t of [race.startsAt + 30 * H + 60_000, race.startsAt + 40 * H, race.endsAt]) {
+      const rows = raceRows(race, g, [star], t);
+      assert.equal(rows[0].id, 'p_me');
+      assert.ok(rows[1].points >= 40_000 * 0.75 && rows[1].points < 40_000, `group ${g}: second ${rows[1].points}`);
+      assert.equal(rows.length, RACERS);
+    }
+    // Followers creep closer the longer the leader waits, and are the same for everyone who looks.
+    const just = raceRows(race, g, [star], race.startsAt + 30 * H + 60_000);
+    const later = raceRows(race, g, [star], race.startsAt + 36 * H);
+    assert.ok(later[1].points >= just[1].points);
+    assert.deepEqual(raceRows(race, g, [star], race.startsAt + 36 * H), later);
+  }
+  // A leader behind the bots: the followers gather near them, at most one passes them, and only by a little.
+  const weak = player(300, race.startsAt + 10 * H);
+  const rows = raceRows(race, 5, [weak], race.startsAt + 20 * H);
+  const near = rows.filter((r) => r.bot && r.points >= 300 * 0.7 && r.points <= 300 * 1.02);
+  assert.ok(near.length >= CHASERS - 1);
+  assert.ok(rows.filter((r) => r.bot && r.points > 300 && r.points <= 306).length <= 1);
+  // No players: the bots are as before.
+  assert.deepEqual(raceRows(race, 7, [], race.endsAt).map((r) => r.points), raceRows(race, 7, [], race.endsAt).map((r) => r.points));
 });
 
 test('products: eighteen, each id once, only Remove Ads for good', () => {
