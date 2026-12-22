@@ -80,6 +80,9 @@ async function main() {
     const ads = await call('GET', '/config/ads/ios');
     assert.deepEqual([ads.status, ads.json.enabled, ads.json.interFrequency], [200, false, 120]);
     assert.equal((await call('GET', '/config/ads/windows')).status, 404);
+    const ver = await call('GET', '/config/version/android');
+    assert.deepEqual([ver.status, ver.json.enabled, ver.json.latest], [200, false, '']);
+    assert.equal((await call('GET', '/config/version/windows')).status, 404);
     assert.equal((await call('GET', `http://127.0.0.1:${PORT}/api/v1/players/me`, undefined, a.token)).status, 401);
     const again = await call('POST', '/auth/token', { playerId: a.id, deviceSecret: a.deviceSecret });
     assert.equal(again.status, 200);

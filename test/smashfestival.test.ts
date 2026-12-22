@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { adsOf } from '../src/smashfestival/ads';
+import { versionOf } from '../src/smashfestival/version';
 import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
@@ -190,4 +191,13 @@ test('a player who wins with many balls left is dealt fewer, one who runs out mo
   fresh = nextSkill(fresh, result({ ballsLeft: 25 }));
   assert.ok(fresh.factor >= 0.9 && fresh.factor < 1); // a step at a time
   assert.ok(fresh.rate > 0);
+});
+
+test('version: off without a document or a version; a senseless field is left out', () => {
+  assert.equal(versionOf(undefined).enabled, false);
+  assert.equal(versionOf({ enabled: true }).enabled, false);
+  assert.deepEqual(versionOf({ latest: '1.0.60', min: '1.0.55' }), { enabled: true, latest: '1.0.60', min: '1.0.55', url: '' });
+  assert.deepEqual(versionOf({ latest: 'new!', min: '1.0.55', url: 'javascript:x' }), { enabled: true, latest: '', min: '1.0.55', url: '' });
+  assert.equal(versionOf({ latest: '1.0.60', enabled: false }).enabled, false);
+  assert.equal(versionOf({ latest: '1.0.60', url: 'itms-apps://apps.apple.com/app/id1' }).url, 'itms-apps://apps.apple.com/app/id1');
 });

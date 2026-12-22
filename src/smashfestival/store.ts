@@ -21,6 +21,7 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_saves/{player}              the game's save in the cloud, as the phone keeps it
  * smash_festival_level_results/{auto}        a level finished: balls, blocks, powers, continues (skill.ts), kept 120 days
  * smash_festival_config/ads_{ios|android}  the ads' ids and numbers, when changed from those in ads.ts
+ * smash_festival_config/version_{ios|android} the newest and the oldest allowed version in each store (version.ts)
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
  * SMASH_FESTIVAL_PREFIX is only for tests.
