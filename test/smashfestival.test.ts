@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { adsOf } from '../src/smashfestival/ads';
-import { versionOf } from '../src/smashfestival/version';
+import { compareVersions, parseAppStore, parsePlayTrack, versionOf } from '../src/smashfestival/version';
 import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
@@ -196,8 +196,29 @@ test('a player who wins with many balls left is dealt fewer, one who runs out mo
 test('version: off without a document or a version; a senseless field is left out', () => {
   assert.equal(versionOf(undefined).enabled, false);
   assert.equal(versionOf({ enabled: true }).enabled, false);
-  assert.deepEqual(versionOf({ latest: '1.0.60', min: '1.0.55' }), { enabled: true, latest: '1.0.60', min: '1.0.55', url: '' });
-  assert.deepEqual(versionOf({ latest: 'new!', min: '1.0.55', url: 'javascript:x' }), { enabled: true, latest: '', min: '1.0.55', url: '' });
+  assert.deepEqual(versionOf({ latest: '1.0.60', min: '1.0.55' }), { enabled: true, latest: '1.0.60', min: '1.0.55', url: '', latestCode: 0 });
+  assert.deepEqual(versionOf({ latest: 'new!', min: '1.0.55', url: 'javascript:x' }), { enabled: true, latest: '', min: '1.0.55', url: '', latestCode: 0 });
   assert.equal(versionOf({ latest: '1.0.60', enabled: false }).enabled, false);
   assert.equal(versionOf({ latest: '1.0.60', url: 'itms-apps://apps.apple.com/app/id1' }).url, 'itms-apps://apps.apple.com/app/id1');
+});
+
+test('version: found in the stores, the document only adds', () => {
+  const ios = parseAppStore({ resultCount: 1, results: [{ version: '1.0.55', trackId: 6700000001 }] });
+  assert.deepEqual(ios, { latest: '1.0.55', latestCode: 0, url: 'itms-apps://apps.apple.com/app/id6700000001' });
+  assert.equal(parseAppStore({ resultCount: 0, results: [] }), null);
+  const play = parsePlayTrack({ track: 'production', releases: [
+    { name: '56 (1.0.56)', versionCodes: ['56'], status: 'inProgress', userFraction: 0.2 },
+    { name: '55 (1.0.55)', versionCodes: ['55'], status: 'completed' },
+    { name: '1.0.53', versionCodes: ['53'], status: 'completed' },
+  ] });
+  assert.deepEqual(play, { latest: '1.0.55', latestCode: 55, url: '' });
+  assert.equal(parsePlayTrack({ releases: [{ name: 'x', versionCodes: ['9'], status: 'draft' }] }), null);
+  // Nothing typed: on with the store's version and link.
+  assert.deepEqual(versionOf(undefined, ios), { enabled: true, latest: '1.0.55', min: '', url: 'itms-apps://apps.apple.com/app/id6700000001', latestCode: 0 });
+  // min from the document; the higher latest counts; the document's url wins; enabled false still turns it off.
+  assert.deepEqual(versionOf({ min: '1.0.50', latest: '1.0.54' }, play), { enabled: true, latest: '1.0.55', min: '1.0.50', url: '', latestCode: 55 });
+  assert.equal(versionOf({ latest: '1.0.60' }, play).latest, '1.0.60');
+  assert.equal(versionOf({ url: 'https://example.com/x' }, ios).url, 'https://example.com/x');
+  assert.equal(versionOf({ enabled: false }, ios).enabled, false);
+  assert.deepEqual(['1.0.9', '1.0.10', '1.0.10.0', '1.1'].map((v) => compareVersions(v, '1.0.10')), [-1, 0, 0, 1]);
 });

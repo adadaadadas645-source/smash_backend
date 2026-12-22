@@ -33,7 +33,7 @@ import { dropOldLogs, sfLog } from './store';
  * DELETE /me                                  → { deleted: true }       (the player and all that is theirs, for good)
  * GET, POST /account/delete                   the same from a web page, with the username and password (Google Play asks for one)
  * GET  /config/ads/ios|android                → the ads' ids and numbers (ads.ts); no token, it says nothing about anyone
- * GET  /config/version/ios|android            → { enabled, latest, min, url } for the Update card (version.ts); no token
+ * GET  /config/version/ios|android            → { enabled, latest, min, url, latestCode } for the Update card (version.ts); no token
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
