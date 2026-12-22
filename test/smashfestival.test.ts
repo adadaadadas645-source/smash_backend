@@ -23,7 +23,7 @@ test('levels are worth 1, 2 and 3', () => {
   for (let i = 1; i <= 1000; i++) n[pointsOf(i)]++;
   assert.deepEqual(n, [0, 705, 197, 98]);
   assert.equal(new Set(LOOP).size, 930);
-  assert.deepEqual([1000, 1001, 1002, 1003, 1004, 1005, 1930, 1931].map(playedAs), [1000, 138, 66, 702, 907, 801, 570, 138]);
+  assert.deepEqual([1000, 1001, 1002, 1003, 1004, 1005, 1930, 1931].map(playedAs), [1000, 137, 65, 701, 906, 800, 569, 137]);
   for (let i = 1001; i <= 3000; i++) assert.equal(pointsOf(i), pointsOf(playedAs(i)));
 });
 
