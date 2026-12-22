@@ -241,7 +241,7 @@ export const service = {
     const done = await db.runTransaction(async (tx) => {
       const [ps, ws, ms, ds] = await tx.getAll(refs.player, refs.week, refs.month, refs.duck);
       // Read only by who joins: everyone's wins would otherwise wait for one another on it. The save, for the coins held
-      // on joining: the race's prize and how it is run go by them (rules.ts, coinFactor and TOP_BELOW).
+      // on joining: how the race is run for them goes by them (rules.ts, TOP_BELOW).
       const [rs, save] = ds.exists ? [null, null] : await tx.getAll(refs.race, refs.save);
       if (!ps.exists) throw new AppError(401, 'player_not_found');
       const p = ps.data() as Player;
@@ -434,8 +434,7 @@ export const service = {
     const race = raceOfId(Number(id));
     const rows = await this.group(race, entry.get('group'), p.playerId, race.endsAt);
     const place = rows.find((r) => r.me)?.rank ?? 0;
-    const held = entry.get('coins');
-    return { race: id, place, points: entry.get('points') as number, prize: prizeOf('duck', place, typeof held === 'number' ? held : null), rows };
+    return { race: id, place, points: entry.get('points') as number, prize: prizeOf('duck', place), rows };
   },
 
   /** The result of that race seen, its prize (if any) taken: once. */

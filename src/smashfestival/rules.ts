@@ -74,24 +74,11 @@ const PRIZES: Record<Kind | 'duck', [Prize, Prize, Prize, Prize]> = {
   duck: [prize(2000, 0, 0), prize(1000, 0, 0), prize(500, 0, 0), prize(100, 0, 0)],
 };
 
-/**
- * What a race's coin prize is multiplied by, from the coins the player held when they joined it: a player short of
- * coins gets more, one with plenty a little less (as the levels' own prizes follow how the player is doing). The game
- * has the same table (BSPrizeScale.cs) and shows the prizes with it. No coins known (an entry from before): x1.
- */
-export const COIN_STEPS: Array<[below: number, factor: number]> = [[1000, 1.25], [3000, 1], [8000, 0.9], [Infinity, 0.75]];
-export const coinFactor = (coins?: number | null): number =>
-  coins == null || !Number.isFinite(coins) ? 1 : COIN_STEPS.find(([below]) => coins < below)![1];
-/** A prize times the factor, to the nearest 5 coins. */
-export const scaled = (coins: number, held?: number | null): number => Math.round((coins * coinFactor(held)) / 5) * 5;
-
-/** The week's and the month's first three have one; the Duck Race's first ten (the 4th to the 10th alike), by the coins held when it was joined. */
-export function prizeOf(kind: Kind | 'duck', place: number, held?: number | null): Prize | null {
+/** The week's and the month's first three have one; the Duck Race's first ten (the 4th to the 10th alike), the same for everyone. */
+export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
   // The week and the month: only the first three. The Duck Race: the first ten, from the 4th on the same.
   if (kind !== 'duck') return place < 1 || place > 3 ? null : PRIZES[kind][place - 1];
-  if (place < 1 || place > 10) return null;
-  const p = PRIZES[kind][Math.min(place, 4) - 1];
-  return held == null ? p : { ...p, coins: scaled(p.coins, held) };
+  return place < 1 || place > 10 ? null : PRIZES[kind][Math.min(place, 4) - 1];
 }
 
 // ── The Duck Race ──────────────────────────────────────────────────────────
@@ -130,8 +117,12 @@ const NAMES = [
  */
 export type Racer = { id: string; name: string; avatar: string; points: number; reachedAt: number; bot: boolean; coins?: number; before?: number };
 
-/** Who runs in a place nobody has taken: the same one, at the same points, for everyone who looks. */
-export function botAt(race: Period, group: number, place: number, now: number): Racer {
+/**
+ * Who runs in a place nobody has taken: the same one, at the same points, for everyone who looks. `smooth`: the level it
+ * is playing counts in part, so its ducks grow a little at a time instead of a whole level at once (groups run for a
+ * leader by their coins: bots then pass one another, and the leader, gradually).
+ */
+export function botAt(race: Period, group: number, place: number, now: number, smooth = false): Racer {
   const h = (k: string) => hash(`${race.id}|${group}|${place}|${k}`);
   const part = (k: string) => (h(k) % 10_000) / 10_000;
   // Most win a few levels, a few win many.
@@ -139,7 +130,8 @@ export function botAt(race: Period, group: number, place: number, now: number): 
   const gone = Math.min(1, Math.max(0, (now - race.startsAt) / (race.endsAt - race.startsAt)));
   // It begins some time after the start and goes at its own pace.
   const from = part('from') * 0.35;
-  const won = Math.floor(last * Math.min(1, Math.max(0, (gone - from) / (0.97 - from))));
+  const played = last * Math.min(1, Math.max(0, (gone - from) / (0.97 - from)));
+  const won = Math.floor(played);
   // Level by level, with the multiplier a player would have: some lose often, some hardly ever.
   const loses = 0.08 + 0.4 * part('loses');
   let points = 0;
@@ -149,6 +141,10 @@ export function botAt(race: Period, group: number, place: number, now: number): 
     const got = ducksOf(d === 0 ? 3 : d <= 2 ? 2 : 1, part(`lost${i}`) >= loses, step);
     points += got.ducks;
     step = got.step;
+  }
+  if (smooth && won < last) {
+    const d = h(`level${won}`) % 10;
+    points += Math.floor((played - won) * ducksOf(d === 0 ? 3 : d <= 2 ? 2 : 1, part(`lost${won}`) >= loses, step).ducks);
   }
   const n = h('number') % 3 === 0 ? '' : String(1 + (h('digits') % 98));
   return {
@@ -195,19 +191,25 @@ export function chaseOf(bot: Racer, race: Period, group: number, place: number, 
 }
 
 // ── Placed by the coins held (players who joined with their coins known) ──
-// A group is run for its best real player, the leader, so that the list stays believable and the race always close:
-// - Free bots never run away: they stay under a ceiling, the larger of 72% of the leader's ducks and FLOOR ducks grown
-//   over the race, the best of them still apart. A leader who wins levels is soon above all of them; one who hardly plays
-//   is not (first place has to be earned).
+// The prizes are the same for everyone; the coins a player held on joining decide where a leader who keeps winning
+// finishes. A group is run for its best real player, the leader, so that the list stays believable and the race close:
+// - Free bots never run away: each has its own ceiling, a step (3.5%) under the next one's, below the larger of 72% of
+//   the leader's ducks and FLOOR ducks grown over the race; the best of them stand on theirs (a ladder). A leader who
+//   wins levels is soon above all of them; one who hardly plays is passed by them one at a time, never by a crowd.
 // - Followers (CHASERS) trail the leader, at least four within a quarter of their ducks. After each win of the leader
-//   they fall back a little and creep up again over about three hours; and closer as the race goes on. None ever passes
-//   the leader, and none ever loses ducks: no one drops all of a sudden, no gap opens at once.
+//   they fall back a little and creep up again over about three hours; and closer as the race goes on. They never pass
+//   the leader, and no bot ever loses ducks.
 // - Short of coins (under TOP_BELOW when joining), nothing more: the leader who keeps winning finishes first.
-//   With plenty, the first follower becomes a pacer, a little ahead of the leader (1% to 6%), so they finish second.
+//   With plenty, the first follower trails like the others until PACE_FROM of the race (the leader still believes they
+//   will win), then closes in and passes, the leader may take it back with a win, and from PACE_SURE on it stays just
+//   ahead: they finish second, a place lost and nothing more.
 // Still the same for everyone who looks: only the race, the group, the place, the time and the group's players count.
 
 /** Below this many coins when joining, the leader can finish first; from it on, second. */
 export const TOP_BELOW = 3000;
+/** Parts of the race: the pacer closes in from the first, and stays ahead from the second (about 41 and 46.5 hours). */
+const PACE_FROM = 0.85;
+const PACE_SURE = 0.97;
 /** The ducks free bots may reach by the end of the race, whatever the leader has. */
 const FLOOR = 1000;
 /** Free bots stay under this part of the leader's ducks. */
@@ -225,18 +227,22 @@ export function seenOf(p: Racer, now: number): number {
   return before + (p.points - before) * creep;
 }
 
+/** The best free bots stand on a ladder: each a step under the one before, so they pass a leader one at a time. */
+const LADDER = 12;
+
 /**
- * A free bot under its ceiling, softly: up to half of it a bot keeps its own ducks, above that more and more of them are
- * left out, so the best bots still lie apart (no crowd just under the ceiling), and none passes it. Never fewer ducks
- * later: the ceiling only grows, and more ducks of its own never give a bot fewer.
+ * A free bot under its own ceiling: the `tier`th best of the group's free bots stops 3.5% (less a little of its own)
+ * under the one before. The first LADDER of them stand right on their ceilings, the others under them with their own
+ * ducks: a leader near the top is passed only by the bot just behind, one at a time, never by a crowd at once. The
+ * ceiling grows by steps of 2% (smaller than the ladder's) and never comes down, so neither does a bot.
  */
-function underCeiling(bot: Racer, race: Period, now: number, leader: number): Racer {
-  const roof = Math.max(FREE_SHARE * leader, FLOOR * gonePart(race, now));
-  if (bot.points <= roof / 2) return bot;
-  // Smoothly bent from half the ceiling on (no knee where bots would bunch up): twice the ceiling of its own ducks
-  // gives three quarters of it, eight times about nine tenths.
-  const soft = Math.min(0.99, 0.5 + 0.09 * Math.log(1 + (bot.points / roof - 0.5) / 0.09));
-  return { ...bot, points: Math.floor(roof * soft) };
+function underCeiling(bot: Racer, race: Period, group: number, place: number, now: number, leader: number, tier: number): Racer {
+  const part = (hash(`${race.id}|${group}|${place}|ceiling`) % 10_000) / 10_000;
+  // From a tenth of FLOOR at the start, so the ladder never climbs faster than 2% in about ten minutes.
+  const raw = Math.max(FREE_SHARE * leader, FLOOR * (0.1 + 0.9 * gonePart(race, now)));
+  const roof = raw < 1 ? 0 : 1.02 ** Math.floor(Math.log(raw) / Math.log(1.02));
+  const cap = Math.floor(roof * 0.965 ** tier * (1 - 0.008 * part));
+  return tier < LADDER || bot.points > cap ? { ...bot, points: cap } : bot;
 }
 
 /** The `chase`th follower (0 = the first): its own part of the leader's ducks as seen; the first one a pacer when `pace`. */
@@ -244,13 +250,16 @@ function trailOf(bot: Racer, race: Period, group: number, place: number, now: nu
   const part = (k: string) => (hash(`${race.id}|${group}|${place}|${k}`) % 10_000) / 10_000;
   const gone = gonePart(race, now);
   const jitter = 0.015 * (part('trail') - 0.5);
+  const trail = (g: number) => Math.min(0.985, TRAIL_FROM[chase] + (TRAIL_TO[chase] - TRAIL_FROM[chase]) * g + jitter);
   let follow: number;
-  if (pace && chase === 0) {
-    // A little ahead whatever happens: of the leader's ducks as seen, and never under 1% more than all of them.
-    follow = Math.max(Math.ceil(seen * (1.035 + 0.025 * gone)), Math.ceil(lead.points * 1.01) + 1);
+  if (pace && chase === 0 && gone >= PACE_FROM) {
+    // Closing in: from its trailing part up to 5% ahead of the leader as seen, so it passes about two thirds of the way;
+    // a win of the leader puts them ahead again for a while. From PACE_SURE on, always just ahead.
+    const k = Math.min(1, (gone - PACE_FROM) / (PACE_SURE - PACE_FROM));
+    follow = Math.floor(seen * (trail(PACE_FROM) + (1.05 - trail(PACE_FROM)) * k));
+    if (gone >= PACE_SURE) follow = Math.max(follow, Math.ceil(lead.points * 1.01) + 1);
   } else {
-    const share = Math.min(0.985, TRAIL_FROM[chase] + (TRAIL_TO[chase] - TRAIL_FROM[chase]) * gone + jitter);
-    follow = Math.min(Math.floor(seen * share), lead.points - 1);
+    follow = Math.min(Math.floor(seen * trail(gone)), lead.points - 1);
   }
   if (follow <= bot.points) return bot;
   // Reached after the leader reached theirs, so a tie goes to the leader.
@@ -268,13 +277,17 @@ export function raceRows(race: Period, group: number, players: Racer[], now: num
   }
   const first = rows.length;
   const bots: Racer[] = [];
-  for (let place = first; place < RACERS; place++) bots.push(botAt(race, group, place, now));
-  if (leader && leader.coins != null) {
+  const byCoins = leader?.coins != null;
+  for (let place = first; place < RACERS; place++) bots.push(botAt(race, group, place, now, byCoins));
+  if (leader && byCoins) {
     const at = Math.min(now, race.endsAt);
     // The leader's ducks as seen: the most of any player's, so it never goes down when another player takes the lead.
     const seen = Math.max(...rows.filter((p) => !p.bot).map((p) => seenOf(p, at)));
     const pace = leader.coins >= TOP_BELOW;
-    for (let i = 0; i < bots.length; i++) bots[i] = underCeiling(bots[i], race, now, leader.points);
+    // Each free bot's tier: its own place in an order of the group's (the same every time it is looked at).
+    const tiers = bots.map((_, i) => i).sort((x, y) => hash(`${race.id}|${group}|${first + x}|tier`) - hash(`${race.id}|${group}|${first + y}|tier`));
+    const tierOf = new Map(tiers.map((i, t) => [i, t]));
+    for (let i = 0; i < bots.length; i++) bots[i] = underCeiling(bots[i], race, group, first + i, now, leader.points, tierOf.get(i)!);
     for (let i = 0; i < Math.min(CHASERS, bots.length); i++) bots[i] = trailOf(bots[i], race, group, first + i, now, leader, seen, i, pace);
   } else if (lead) {
     const strong = bots.every((b) => lead!.points > b.points);

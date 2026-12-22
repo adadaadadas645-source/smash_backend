@@ -4,7 +4,7 @@ import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { adsOf } from '../src/smashfestival/ads';
 import { compareVersions, parseAppStore, parsePlayTrack, versionOf } from '../src/smashfestival/version';
-import { allowedPassed, CHASERS, coinFactor, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows, Racer, TOP_BELOW } from '../src/smashfestival/rules';
+import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows, Racer, TOP_BELOW } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
 
@@ -114,18 +114,12 @@ test('duck race: the first bots keep up with the leader, and a very good one sta
   assert.deepEqual(raceRows(race, 7, [], race.endsAt).map((r) => r.points), raceRows(race, 7, [], race.endsAt).map((r) => r.points));
 });
 
-test('duck race prizes follow the coins held on joining; none known: as before', () => {
-  assert.deepEqual([0, 999, 1000, 2999, 3000, 7999, 8000, 1e6].map(coinFactor), [1.25, 1.25, 1, 1, 0.9, 0.9, 0.75, 0.75]);
-  assert.equal(coinFactor(undefined), 1);
-  assert.deepEqual([1, 2, 3, 4, 10].map((n) => prizeOf('duck', n, 500)!.coins), [2500, 1250, 625, 125, 125]);
-  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('duck', n, 20_000)!.coins), [1500, 750, 375, 75]);
-  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('duck', n, 5000)!.coins), [1800, 900, 450, 90]);
-  assert.equal(prizeOf('duck', 1, null)!.coins, 2000);
-  assert.equal(prizeOf('duck', 11, 500), null);
-  assert.equal(prizeOf('week', 1, 500)!.coins, 100); // only the Duck Race
+test('duck race prizes are the same for everyone', () => {
+  assert.deepEqual([1, 2, 3, 4, 10].map((n) => prizeOf('duck', n)!.coins), [2000, 1000, 500, 100, 100]);
+  assert.equal(prizeOf('duck', 11), null);
 });
 
-test('duck race by the coins held: a leader who keeps winning finishes first, or second with plenty of coins; no bot ever loses ducks', () => {
+test('duck race by the coins held: a leader who keeps winning finishes first, or second with plenty of coins after leading most of the race; places change one at a time; no bot ever loses ducks', () => {
   const race = raceOf(at('2026-12-16T12:00:00Z'));
   const H = 3_600_000;
   // A player who wins about thirty levels in the race; the list looked at every ten minutes.
@@ -134,8 +128,10 @@ test('duck race by the coins held: a leader who keeps winning finishes first, or
     const roll = () => ((n = (n * 1103515245 + 12345) % 2147483648) / 2147483648);
     const seen = new Map<string, number>();
     let rows: ReturnType<typeof raceRows> = [];
-    for (let t = race.startsAt + 2 * H; t <= race.endsAt; t += 10 * 60_000) {
-      if (roll() < 0.12) {
+    let last = 0;
+    const early: number[] = [];
+    for (let t = race.startsAt + 10 * 60_000; t <= race.endsAt; t += 10 * 60_000) {
+      if (t > race.startsAt + 2 * H && roll() < 0.12) {
         const lost = roll() < 0.25;
         step = lost ? 0 : Math.min(step + 1, 3);
         before = points;
@@ -149,12 +145,20 @@ test('duck race by the coins held: a leader who keeps winning finishes first, or
         assert.ok(r.points >= (seen.get(r.id) ?? 0), `group ${group}: ${r.name} went back to ${r.points}`);
         seen.set(r.id, r.points);
       }
+      const rank = rows.find((r) => !r.bot)!.rank;
+      // Near the top, never more than one place lost from one look to the next.
+      if (last && last <= 3) assert.ok(rank - last <= 1, `group ${group}, ${coins} coins: ${last} to ${rank} at ${(t - race.startsAt) / H} h`);
+      last = rank;
+      if (t < race.startsAt + 40 * H) early.push(rank);
     }
-    return { rows, points };
+    return { rows, points, early };
   };
   for (let g = 0; g < 20; g++) {
+    const poor = play(g, 500).early;
     for (const coins of [500, TOP_BELOW, 20_000]) {
-      const { rows, points } = play(g, coins);
+      const { rows, points, early } = play(g, coins);
+      // Plenty of coins or not, the race goes the same way for its first 40 hours: who leads still leads.
+      assert.deepEqual(early, poor, `group ${g}, ${coins} coins: not the same race before its end`);
       const me = rows.find((r) => !r.bot)!;
       if (points < 1500) continue; // a slow start: not the case looked at here
       assert.equal(me.rank, coins < TOP_BELOW ? 1 : 2, `group ${g}, ${coins} coins: ${me.rank}`);
