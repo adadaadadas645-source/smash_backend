@@ -236,11 +236,13 @@ export const service = {
       duck: sf.duckEntries().doc(`${race.id}_${playerId}`),
       race: sf.duckRaces().doc(race.id),
       board: sf.leaderboard().doc(playerId),
+      save: sf.saves().doc(playerId),
     };
     const done = await db.runTransaction(async (tx) => {
       const [ps, ws, ms, ds] = await tx.getAll(refs.player, refs.week, refs.month, refs.duck);
-      // Read only by who joins: everyone's wins would otherwise wait for one another on it.
-      const rs = ds.exists ? null : await tx.get(refs.race);
+      // Read only by who joins: everyone's wins would otherwise wait for one another on it. The save, for the coins held
+      // on joining: the race's prize and how it is run go by them (rules.ts, coinFactor and TOP_BELOW).
+      const [rs, save] = ds.exists ? [null, null] : await tx.getAll(refs.race, refs.save);
       if (!ps.exists) throw new AppError(401, 'player_not_found');
       const p = ps.data() as Player;
       const passed = allowedPassed(p.passed, p.passedAt.toMillis(), claimed, now);
@@ -275,12 +277,13 @@ export const service = {
         tx.set(refs.month, rowOf(p, month.id, result.month, now));
       }
       if (ducks > 0) {
-        if (ds.exists) tx.update(refs.duck, { points: result.duck, reachedAt: Timestamp.fromMillis(now), name: p.name, avatar: p.avatar });
+        if (ds.exists) tx.update(refs.duck, { points: result.duck, before: was(ds), reachedAt: Timestamp.fromMillis(now), name: p.name, avatar: p.avatar });
         else {
           // The first win in a race joins it: places are handed out in order, fifty to a group. One hidden runs alone.
           const place = rs?.exists ? (rs.get('joined') as number) : 0;
           const group = hidden ? `${race.id}_alone_${playerId}` : `${race.id}_${Math.floor(place / RACERS)}`;
-          tx.set(refs.duck, { race: race.id, playerId, group, points: ducks, reachedAt: Timestamp.fromMillis(now), name: p.name, avatar: p.avatar });
+          const coins = save?.exists ? Number(save.get('coins')) : NaN;
+          tx.set(refs.duck, { race: race.id, playerId, group, points: ducks, before: 0, coins: Number.isFinite(coins) ? Math.max(0, coins) : 0, reachedAt: Timestamp.fromMillis(now), name: p.name, avatar: p.avatar });
           if (!hidden) tx.set(refs.race, { joined: place + 1, startsAt: Timestamp.fromMillis(race.startsAt), endsAt: Timestamp.fromMillis(race.endsAt) });
           if (p.duckRace && p.duckRace !== race.id) player.duckWaiting = p.duckRace;
           player.duckRace = race.id;
@@ -392,7 +395,12 @@ export const service = {
   async group(race: ReturnType<typeof raceOf>, group: string, playerId: string, now: number) {
     const players = await groupCache.getOrLoad(group, async () => {
       const snap = await sf.duckEntries().where('group', '==', group).limit(RACERS).get();
-      return snap.docs.map((d) => ({ id: d.get('playerId'), name: d.get('name'), avatar: d.get('avatar'), points: d.get('points'), reachedAt: (d.get('reachedAt') as Ts).toMillis(), bot: false }) as Racer);
+      return snap.docs.map((d) => ({
+        id: d.get('playerId'), name: d.get('name'), avatar: d.get('avatar'), points: d.get('points'), reachedAt: (d.get('reachedAt') as Ts).toMillis(), bot: false,
+        // Entries from before these were kept go on as before (rules.ts, raceRows).
+        ...(typeof d.get('coins') === 'number' ? { coins: d.get('coins') as number } : {}),
+        ...(typeof d.get('before') === 'number' ? { before: d.get('before') as number } : {}),
+      }) as Racer);
     });
     const number = Number(group.split('_')[1]) || 0;
     return raceRows(race, number, players, now).map((r) => ({ rank: r.rank, name: r.name, avatar: r.avatar, points: r.points, ...(r.id === playerId ? { me: true } : {}) }));
@@ -426,7 +434,8 @@ export const service = {
     const race = raceOfId(Number(id));
     const rows = await this.group(race, entry.get('group'), p.playerId, race.endsAt);
     const place = rows.find((r) => r.me)?.rank ?? 0;
-    return { race: id, place, points: entry.get('points') as number, prize: prizeOf('duck', place), rows };
+    const held = entry.get('coins');
+    return { race: id, place, points: entry.get('points') as number, prize: prizeOf('duck', place, typeof held === 'number' ? held : null), rows };
   },
 
   /** The result of that race seen, its prize (if any) taken: once. */

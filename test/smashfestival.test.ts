@@ -4,7 +4,7 @@ import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { adsOf } from '../src/smashfestival/ads';
 import { compareVersions, parseAppStore, parsePlayTrack, versionOf } from '../src/smashfestival/version';
-import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows } from '../src/smashfestival/rules';
+import { allowedPassed, CHASERS, coinFactor, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows, Racer, TOP_BELOW } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
 
@@ -112,6 +112,61 @@ test('duck race: the first bots keep up with the leader, and a very good one sta
   assert.ok(rows.filter((r) => r.bot && r.points > 300 && r.points <= 306).length <= 1);
   // No players: the bots are as before.
   assert.deepEqual(raceRows(race, 7, [], race.endsAt).map((r) => r.points), raceRows(race, 7, [], race.endsAt).map((r) => r.points));
+});
+
+test('duck race prizes follow the coins held on joining; none known: as before', () => {
+  assert.deepEqual([0, 999, 1000, 2999, 3000, 7999, 8000, 1e6].map(coinFactor), [1.25, 1.25, 1, 1, 0.9, 0.9, 0.75, 0.75]);
+  assert.equal(coinFactor(undefined), 1);
+  assert.deepEqual([1, 2, 3, 4, 10].map((n) => prizeOf('duck', n, 500)!.coins), [2500, 1250, 625, 125, 125]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('duck', n, 20_000)!.coins), [1500, 750, 375, 75]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => prizeOf('duck', n, 5000)!.coins), [1800, 900, 450, 90]);
+  assert.equal(prizeOf('duck', 1, null)!.coins, 2000);
+  assert.equal(prizeOf('duck', 11, 500), null);
+  assert.equal(prizeOf('week', 1, 500)!.coins, 100); // only the Duck Race
+});
+
+test('duck race by the coins held: a leader who keeps winning finishes first, or second with plenty of coins; no bot ever loses ducks', () => {
+  const race = raceOf(at('2026-12-16T12:00:00Z'));
+  const H = 3_600_000;
+  // A player who wins about thirty levels in the race; the list looked at every ten minutes.
+  const play = (group: number, coins: number) => {
+    let points = 0, before = 0, reachedAt = race.startsAt, step = 0, n = group * 7 + 3;
+    const roll = () => ((n = (n * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const seen = new Map<string, number>();
+    let rows: ReturnType<typeof raceRows> = [];
+    for (let t = race.startsAt + 2 * H; t <= race.endsAt; t += 10 * 60_000) {
+      if (roll() < 0.12) {
+        const lost = roll() < 0.25;
+        step = lost ? 0 : Math.min(step + 1, 3);
+        before = points;
+        points += [1, 10, 50, 100][step];
+        reachedAt = t;
+      }
+      if (points === 0) continue;
+      const me: Racer = { id: 'p_me', name: 'Me', avatar: 'crab', points, reachedAt, bot: false, coins, before };
+      rows = raceRows(race, group, [me], t);
+      for (const r of rows.filter((x) => x.bot)) {
+        assert.ok(r.points >= (seen.get(r.id) ?? 0), `group ${group}: ${r.name} went back to ${r.points}`);
+        seen.set(r.id, r.points);
+      }
+    }
+    return { rows, points };
+  };
+  for (let g = 0; g < 20; g++) {
+    for (const coins of [500, TOP_BELOW, 20_000]) {
+      const { rows, points } = play(g, coins);
+      const me = rows.find((r) => !r.bot)!;
+      if (points < 1500) continue; // a slow start: not the case looked at here
+      assert.equal(me.rank, coins < TOP_BELOW ? 1 : 2, `group ${g}, ${coins} coins: ${me.rank}`);
+      if (coins >= TOP_BELOW) assert.ok(rows[0].points <= points * 1.07, `group ${g}: the first ${rows[0].points} runs away from ${points}`);
+      // Close behind: at least four within a quarter of the leader's ducks.
+      assert.ok(rows.filter((r) => r.bot && r.points < points && r.points >= points * 0.75).length >= 4, `group ${g}: too few close`);
+      assert.equal(rows.length, RACERS);
+    }
+  }
+  // Hardly playing: no first place for a few ducks.
+  const slow: Racer = { id: 'p_me', name: 'Me', avatar: 'crab', points: 120, reachedAt: race.startsAt + 10 * H, bot: false, coins: 200, before: 20 };
+  assert.ok(raceRows(race, 4, [slow], race.endsAt).find((r) => !r.bot)!.rank > 5);
 });
 
 test('products: eighteen, each id once, only Remove Ads for good', () => {
