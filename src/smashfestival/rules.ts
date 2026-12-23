@@ -200,16 +200,23 @@ export function chaseOf(bot: Racer, race: Period, group: number, place: number, 
 //   they fall back a little and creep up again over about three hours; and closer as the race goes on. They never pass
 //   the leader, and no bot ever loses ducks.
 // - Short of coins (under TOP_BELOW when joining), nothing more: the leader who keeps winning finishes first.
-//   With plenty, the first follower trails like the others until PACE_FROM of the race (the leader still believes they
-//   will win), then closes in and passes, the leader may take it back with a win, and from PACE_SURE on it stays just
-//   ahead: they finish second, a place lost and nothing more.
+//   With plenty (from TOP_BELOW), second; with a great deal (from SECOND_BELOW), third. One follower, or two, trail like
+//   the others until PACE_FROM of the race (the leader still believes they will win), then close in. The first passes,
+//   a win of the leader takes the lead back for a while, and from PACE_SURE on it stays just ahead; the second passes
+//   only at PACE_THIRD, the first ahead for good by then: a place lost at a time.
 // Still the same for everyone who looks: only the race, the group, the place, the time and the group's players count.
 
-/** Below this many coins when joining, the leader can finish first; from it on, second. */
+/** Below this many coins when joining, the leader can finish first; from it on, second (or third: SECOND_BELOW). */
 export const TOP_BELOW = 3000;
+/** From this many coins on joining, a leader who keeps winning finishes third (Dec 23 2026, on the owner's word). */
+export const SECOND_BELOW = 8000;
+/** How many pacers a leader with these coins gets: the place they finish, less one. */
+export const pacersFor = (coins: number) => (coins < TOP_BELOW ? 0 : coins < SECOND_BELOW ? 1 : 2);
 /** Parts of the race: the pacer closes in from the first, and stays ahead from the second (about 41 and 46.5 hours). */
 const PACE_FROM = 0.85;
 const PACE_SURE = 0.97;
+/** With a great deal of coins, the second pacer passes here (about 47.3 hours), the first already ahead for good. */
+const PACE_THIRD = 0.985;
 /** The ducks free bots may reach by the end of the race, whatever the leader has. */
 const FLOOR = 1000;
 /** Free bots stay under this part of the leader's ducks. */
@@ -245,19 +252,25 @@ function underCeiling(bot: Racer, race: Period, group: number, place: number, no
   return tier < LADDER || bot.points > cap ? { ...bot, points: cap } : bot;
 }
 
-/** The `chase`th follower (0 = the first): its own part of the leader's ducks as seen; the first one a pacer when `pace`. */
-function trailOf(bot: Racer, race: Period, group: number, place: number, now: number, lead: Racer, seen: number, chase: number, pace: boolean): Racer {
+/** The `chase`th follower (0 = the first): its own part of the leader's ducks as seen; the first `pacers` of them pacers. */
+function trailOf(bot: Racer, race: Period, group: number, place: number, now: number, lead: Racer, seen: number, chase: number, pacers: number): Racer {
   const part = (k: string) => (hash(`${race.id}|${group}|${place}|${k}`) % 10_000) / 10_000;
   const gone = gonePart(race, now);
   const jitter = 0.015 * (part('trail') - 0.5);
   const trail = (g: number) => Math.min(0.985, TRAIL_FROM[chase] + (TRAIL_TO[chase] - TRAIL_FROM[chase]) * g + jitter);
   let follow: number;
-  if (pace && chase === 0 && gone >= PACE_FROM) {
+  if (chase === 0 && pacers > 0 && gone >= PACE_FROM) {
     // Closing in: from its trailing part up to 5% ahead of the leader as seen, so it passes about two thirds of the way;
     // a win of the leader puts them ahead again for a while. From PACE_SURE on, always just ahead.
     const k = Math.min(1, (gone - PACE_FROM) / (PACE_SURE - PACE_FROM));
     follow = Math.floor(seen * (trail(PACE_FROM) + (1.05 - trail(PACE_FROM)) * k));
     if (gone >= PACE_SURE) follow = Math.max(follow, Math.ceil(lead.points * 1.01) + 1);
+  } else if (chase === 1 && pacers > 1 && gone >= PACE_FROM) {
+    // The second pacer closes in right behind the leader, and passes only at PACE_THIRD, when the first is already
+    // ahead for good: a place lost at a time, never two in one look. From then on, always just ahead.
+    const k = Math.min(1, (gone - PACE_FROM) / (PACE_THIRD - PACE_FROM));
+    follow = Math.min(Math.floor(seen * (trail(PACE_FROM) + (1 - trail(PACE_FROM)) * k)), lead.points - 1);
+    if (gone >= PACE_THIRD) follow = Math.ceil(lead.points * 1.005) + 1;
   } else {
     follow = Math.min(Math.floor(seen * trail(gone)), lead.points - 1);
   }
@@ -283,12 +296,12 @@ export function raceRows(race: Period, group: number, players: Racer[], now: num
     const at = Math.min(now, race.endsAt);
     // The leader's ducks as seen: the most of any player's, so it never goes down when another player takes the lead.
     const seen = Math.max(...rows.filter((p) => !p.bot).map((p) => seenOf(p, at)));
-    const pace = (leader.coins ?? 0) >= TOP_BELOW; // known here: byCoins
+    const pacers = pacersFor(leader.coins ?? 0); // known here: byCoins
     // Each free bot's tier: its own place in an order of the group's (the same every time it is looked at).
     const tiers = bots.map((_, i) => i).sort((x, y) => hash(`${race.id}|${group}|${first + x}|tier`) - hash(`${race.id}|${group}|${first + y}|tier`));
     const tierOf = new Map(tiers.map((i, t) => [i, t]));
     for (let i = 0; i < bots.length; i++) bots[i] = underCeiling(bots[i], race, group, first + i, now, leader.points, tierOf.get(i)!);
-    for (let i = 0; i < Math.min(CHASERS, bots.length); i++) bots[i] = trailOf(bots[i], race, group, first + i, now, leader, seen, i, pace);
+    for (let i = 0; i < Math.min(CHASERS, bots.length); i++) bots[i] = trailOf(bots[i], race, group, first + i, now, leader, seen, i, pacers);
   } else if (lead) {
     const strong = bots.every((b) => lead!.points > b.points);
     for (let i = 0; i < Math.min(CHASERS, bots.length); i++) bots[i] = chaseOf(bots[i], race, group, first + i, now, lead, i, strong);

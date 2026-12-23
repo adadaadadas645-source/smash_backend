@@ -4,7 +4,7 @@ import { findSfIosProduct, SF_PRODUCTS } from '../src/smashfestival/catalog';
 import { LEVELS, LOOP, playedAs, pointsOf } from '../src/smashfestival/levels';
 import { adsOf } from '../src/smashfestival/ads';
 import { compareVersions, parseAppStore, parsePlayTrack, versionOf } from '../src/smashfestival/version';
-import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows, Racer, TOP_BELOW } from '../src/smashfestival/rules';
+import { allowedPassed, CHASERS, ducksOf, MAX_STEP, orderKey, periodBefore, periodOf, prizeOf, raceOf, raceOfId, RACERS, raceRows, Racer, pacersFor, SECOND_BELOW, TOP_BELOW } from '../src/smashfestival/rules';
 
 const at = (s: string) => Date.parse(s);
 
@@ -119,7 +119,7 @@ test('duck race prizes are the same for everyone', () => {
   assert.equal(prizeOf('duck', 11), null);
 });
 
-test('duck race by the coins held: a leader who keeps winning finishes first, or second with plenty of coins after leading most of the race; places change one at a time; no bot ever loses ducks', () => {
+test('duck race by the coins held: a leader who keeps winning finishes first, second with plenty of coins or third with a great deal, after leading most of the race; places change one at a time; no bot ever loses ducks', () => {
   const race = raceOf(at('2026-12-16T12:00:00Z'));
   const H = 3_600_000;
   // A player who wins about thirty levels in the race; the list looked at every ten minutes.
@@ -155,13 +155,13 @@ test('duck race by the coins held: a leader who keeps winning finishes first, or
   };
   for (let g = 0; g < 20; g++) {
     const poor = play(g, 500).early;
-    for (const coins of [500, TOP_BELOW, 20_000]) {
+    for (const coins of [500, TOP_BELOW, SECOND_BELOW, 20_000]) {
       const { rows, points, early } = play(g, coins);
       // Plenty of coins or not, the race goes the same way for its first 40 hours: who leads still leads.
       assert.deepEqual(early, poor, `group ${g}, ${coins} coins: not the same race before its end`);
       const me = rows.find((r) => !r.bot)!;
       if (points < 1500) continue; // a slow start: not the case looked at here
-      assert.equal(me.rank, coins < TOP_BELOW ? 1 : 2, `group ${g}, ${coins} coins: ${me.rank}`);
+      assert.equal(me.rank, 1 + pacersFor(coins), `group ${g}, ${coins} coins: ${me.rank}`);
       if (coins >= TOP_BELOW) assert.ok(rows[0].points <= points * 1.07, `group ${g}: the first ${rows[0].points} runs away from ${points}`);
       // Close behind: at least four within a quarter of the leader's ducks.
       assert.ok(rows.filter((r) => r.bot && r.points < points && r.points >= points * 0.75).length >= 4, `group ${g}: too few close`);
