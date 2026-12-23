@@ -283,7 +283,7 @@ export function raceRows(race: Period, group: number, players: Racer[], now: num
     const at = Math.min(now, race.endsAt);
     // The leader's ducks as seen: the most of any player's, so it never goes down when another player takes the lead.
     const seen = Math.max(...rows.filter((p) => !p.bot).map((p) => seenOf(p, at)));
-    const pace = leader.coins >= TOP_BELOW;
+    const pace = (leader.coins ?? 0) >= TOP_BELOW; // known here: byCoins
     // Each free bot's tier: its own place in an order of the group's (the same every time it is looked at).
     const tiers = bots.map((_, i) => i).sort((x, y) => hash(`${race.id}|${group}|${first + x}|tier`) - hash(`${race.id}|${group}|${first + y}|tier`));
     const tierOf = new Map(tiers.map((i, t) => [i, t]));
