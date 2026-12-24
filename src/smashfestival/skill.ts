@@ -1,5 +1,6 @@
 import { db, FieldValue, Timestamp } from '../firebase';
 import { LevelResult, nextSkill, planOf, Skill, SKILL_START, spareOf } from './skillRules';
+import { currentContext } from '../utils/context';
 import { sf, sfLog } from './store';
 
 export { levelResultSchema } from './skillRules';
@@ -12,18 +13,26 @@ const KEEP_DAYS = 120;
 export const skill = {
   async result(playerId: string, r: LevelResult) {
     const ref = sf.players().doc(playerId);
+    const ctx = currentContext();
+    const row = {
+      ...r,
+      playerId,
+      spare: round2(spareOf(r)),
+      platform: ctx?.platform ?? null,
+      appVersion: ctx?.appVersion ?? null,
+      at: FieldValue.serverTimestamp(),
+      expireAt: Timestamp.fromMillis(Date.now() + KEEP_DAYS * DAY),
+    };
+    if (r.quit) {
+      const [p] = await Promise.all([ref.get(), sf.levelResults().doc().create(row)]);
+      return { plan: planOf({ ...SKILL_START, ...((p.get('skill') as Skill | undefined) ?? {}) }) };
+    }
     const s = await db.runTransaction(async (tx) => {
       const p = await tx.get(ref);
       const now = { ...SKILL_START, ...((p.get('skill') as Skill | undefined) ?? {}) };
       const next = nextSkill(now, r);
       tx.update(ref, { skill: next });
-      tx.create(sf.levelResults().doc(), {
-        ...r,
-        playerId,
-        spare: round2(spareOf(r)),
-        at: FieldValue.serverTimestamp(),
-        expireAt: Timestamp.fromMillis(Date.now() + KEEP_DAYS * DAY),
-      });
+      tx.create(sf.levelResults().doc(), row);
       return next;
     });
     if (s.n % 25 === 0) sfLog('skill', playerId, { ...s });

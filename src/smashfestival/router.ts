@@ -13,6 +13,7 @@ import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
 import { verifySfPurchase } from './purchases';
 import { verifySfIosPurchase } from './purchasesIos';
+import { levelReportRoutes } from './levelReport';
 import { AVATARS } from './rules';
 import { service } from './service';
 import { levelResultSchema, skill, dropOldResults } from './skill';
@@ -37,6 +38,7 @@ import { dropOldLogs, sfLog } from './store';
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
+ * GET  /admin/levels?days=7  the owner's page: where players get stuck, behind ADMIN_API_KEY   (levelReport.ts)
  * POST /levels/result  { level, won, balls…, blocks…, powers… } → { plan: { factor, rate, n } }   (skill.ts)
  * GET  /boards?kind=all|week|month&scope=world|country → { rows, me, country, endsInMs }
  * GET  /champions?scope=world|country         → { months: [ { month, rows } ] }
@@ -114,6 +116,9 @@ export function createSmashFestivalRouter(): Router {
     res.set('Cache-Control', 'public, max-age=60');
     res.json({ success: true, platform: platform.data, ...(await sfVersion(platform.data)) });
   }));
+
+  // The owner's page (levelReport.ts): where the players get stuck.
+  levelReportRoutes(r, limit(900_000, 100));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 
