@@ -10,6 +10,9 @@ import { sfAdsPlatform } from './ads';
 import { sfAds } from './adsStore';
 import { sfLevelBalls } from './levelBalls';
 import { adsAdminRoutes } from './adsAdmin';
+import { pushAdminRoutes } from './pushAdmin';
+import { saveSfPushToken } from './push';
+import { pushTokenSchema } from './pushRules';
 import { sfVersion } from './versionStore';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
@@ -38,6 +41,8 @@ import { dropOldLogs, sfLog } from './store';
  * GET  /config/ads/ios|android                → the ads' ids and numbers (ads.ts); no token, it says nothing about anyone
  * GET  /config/version/ios|android            → { enabled, latest, min, url, latestCode } for the Update card (version.ts); no token
  * GET  /admin/ads, POST /admin/ads           the owner's page for the ads between levels (adsAdmin.ts): scenario, first level, how often
+ * GET  /admin/push, POST /admin/push         the owner's page for pushes (pushAdmin.ts): one player, up to 100, or everyone
+ * POST /me/push { token, env }               the phone's push token (iPhone APNs sandbox|production, Android fcm)
  * GET  /config/levels                         → { mechanism, retryBonus, balls[1000] } who decides a level's balls (levelBalls.ts); no token
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
@@ -130,6 +135,8 @@ export function createSmashFestivalRouter(): Router {
   levelReportRoutes(r, limit(900_000, 100));
   // The owner's page for the ads between levels (adsAdmin.ts).
   adsAdminRoutes(r, limit(900_000, 100));
+  // The owner's page for pushes (pushAdmin.ts): one player, up to 100, or everyone.
+  pushAdminRoutes(r, limit(900_000, 100));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 
@@ -144,6 +151,12 @@ export function createSmashFestivalRouter(): Router {
     await account.remove(req.playerId, 'game');
     res.json({ success: true, deleted: true });
   }));
+  r.post('/me/push', limit(60_000, 10, true), asyncRoute<SfRequest>(async (req, res) => {
+    const body = pushTokenSchema.parse(req.body);
+    await saveSfPushToken(req.playerId, body.token, body.env);
+    res.json({ success: true });
+  }));
+
   r.post('/me/account', limit(3_600_000, 20, true), asyncRoute<SfRequest>(async (req, res) => {
     const b = z.object({ username: z.string().max(64), password: z.string().max(64) }).parse(req.body);
     res.json({ success: true, player: await account.create(req.playerId, b.username, b.password) });

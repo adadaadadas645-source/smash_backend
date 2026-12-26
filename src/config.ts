@@ -42,6 +42,8 @@ const schema = z.object({
   APNS_KEY_ID: z.string().optional(),
   APNS_TEAM_ID: z.string().default('WYH4TRKC63'),
   APNS_TOPIC: z.string().default('com.puzzle.royalsmash'),
+  /** Smash Festival's iPhone app (the same .p8 key works for every app of the team). */
+  SMASH_FESTIVAL_APNS_TOPIC: z.string().default('com.blocks.boom'),
 
   ANDROID_PACKAGE_NAME: z.string().default('com.puzzle.blockescape'),
   /** Service account allowed to call the Google Play Developer API. Falls back to the Firebase one. */
@@ -155,6 +157,7 @@ export const config = {
   deviceSecretPepper: env.DEVICE_SECRET_PEPPER,
   adminApiKey: env.ADMIN_API_KEY || null,
   apns: env.APNS_KEY && env.APNS_KEY_ID ? { key: env.APNS_KEY.replace(/\\n/g, '\n'), keyId: env.APNS_KEY_ID, teamId: env.APNS_TEAM_ID, topic: env.APNS_TOPIC } : null,
+  smashFestivalApnsTopic: env.SMASH_FESTIVAL_APNS_TOPIC,
 
   play: {
     packageName: env.ANDROID_PACKAGE_NAME,

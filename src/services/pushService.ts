@@ -36,7 +36,8 @@ function session(host: string): ClientHttp2Session {
   return s;
 }
 
-function send(token: string, env: string, payload: object): Promise<number> {
+/** One alert to Apple; `topic` is the app's bundle id (Kingdom Smash's unless another app names its own). */
+export function apnsSend(token: string, env: string, payload: object, topic?: string): Promise<number> {
   const auth = bearer();
   if (!auth) return Promise.resolve(0);
   const host = env === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
@@ -46,7 +47,7 @@ function send(token: string, env: string, payload: object): Promise<number> {
         ':method': 'POST',
         ':path': `/3/device/${token}`,
         authorization: `bearer ${auth}`,
-        'apns-topic': config.apns!.topic,
+        'apns-topic': topic ?? config.apns!.topic,
         'apns-push-type': 'alert',
         'apns-priority': '10',
         'content-type': 'application/json',
@@ -122,7 +123,7 @@ export const pushService = {
       }
       return;
     }
-    const status = await send(push.token, push.env ?? 'production', { aps: { alert: { title, body }, sound: 'default' }, ...data });
+    const status = await apnsSend(push.token, push.env ?? 'production', { aps: { alert: { title, body }, sound: 'default' }, ...data });
     if (status === 410 || status === 400) await col.players().doc(playerId).update({ push: FieldValue.delete() }).catch(() => undefined);
   },
 };
