@@ -70,6 +70,19 @@ const ballsInput = z.object({
   aimFull: share, aimHalf: share,
 }).partial().refine((b) => b.minFactor === undefined || b.maxFactor === undefined || b.minFactor <= b.maxFactor, 'minFactor > maxFactor');
 
+/**
+ * personal: each player's shop to their liking (personal.ts). swapToFavorite: in a pack without the player's favourite power
+ * (from what they bought, with money or coins, and used), its biggest power becomes that one ("3 rockets" -> "3 giant balls"),
+ * in the shop's packs, the deals and the "Continue?" offers as chosen in swapIn. continueByFavorite: "Continue?" shows the
+ * offer of that power first. continueFirst: this offer first for everyone (a player's own setting wins). Off: as in 1.10.
+ */
+export const POWERS = ['rocket', 'wand', 'giant', 'unlimited'] as const;
+export type Power = (typeof POWERS)[number];
+export const OFFER_IDS = ['pack_comeback', 'offer_coins', 'offer_wand', 'offer_giant', 'offer_unlimited', 'offer_power'] as const;
+export const OFFER_OF: Record<Power, string> = { rocket: 'pack_comeback', wand: 'offer_wand', giant: 'offer_giant', unlimited: 'offer_unlimited' };
+export interface PersonalSettings { swapToFavorite: boolean; continueByFavorite: boolean; swapIn: ('packs' | 'deals' | 'offers')[] }
+export const PERSONAL_DEFAULT: PersonalSettings = { swapToFavorite: false, continueByFavorite: false, swapIn: ['packs', 'deals', 'offers'] };
+
 export const MUSICS = ['music_game', 'music_game2', 'music_game3'] as const;
 export const BALLOON_CHESTS = 35;
 export const BALLOON_COINS = [30, 35, 45, 55, 65, 75, 90, 100, 110, 125, 140, 155, 170, 190, 240, 260, 280, 300, 320, 340, 360, 380, 400, 420, 450, 470, 490, 510, 530, 550, 580, 610, 640, 680, 900];
@@ -116,6 +129,8 @@ export const economyInput = z.object({
   week: z.array(prize).length(3),
   month: z.array(prize).length(3),
   music: z.enum(MUSICS),
+  personal: z.object({ swapToFavorite: z.boolean(), continueByFavorite: z.boolean(), swapIn: z.array(z.enum(['packs', 'deals', 'offers'])).max(3) }).partial(),
+  continueFirst: z.enum(OFFER_IDS).or(z.literal('')),
   balls: ballsInput,
   pieces: z.object({
     sturdiness: z.number().min(0.5).max(3),
@@ -142,6 +157,11 @@ export interface Economy {
   pieces: { sturdiness: number; notchStep: number; jarBreak: number; types: PieceKind[] };
   music: (typeof MUSICS)[number];
   balls: BallsSettings;
+  personal: PersonalSettings;
+  /** "Continue?"'s first offer ('' : by what is left on the table, as always). */
+  continueFirst: string;
+  /** The player's favourite power, when the answer was for one player ('' : not known). */
+  favorite: string;
 }
 
 const ownContents = (p: (typeof SF_PRODUCTS)[number]): Contents => ({
@@ -164,6 +184,9 @@ export const ECONOMY_DEFAULT: Economy = {
   pieces: { sturdiness: 1.12, notchStep: 0.1, jarBreak: 20, types: PIECE_KINDS },
   music: 'music_game',
   balls: BALLS_DEFAULT,
+  personal: PERSONAL_DEFAULT,
+  continueFirst: '',
+  favorite: '',
 };
 
 /** What is stored, read leniently: anything that does not parse is dropped field by field, its default stays. */
@@ -198,6 +221,9 @@ export function economyOf(input: EconomyInput): Economy {
     month: input.month ?? d.month,
     music: input.music ?? d.music,
     balls: { ...d.balls, ...input.balls },
+    personal: { ...d.personal, ...input.personal },
+    continueFirst: input.continueFirst ?? d.continueFirst,
+    favorite: '',
     pieces: {
       sturdiness: input.pieces?.sturdiness ?? d.pieces.sturdiness,
       notchStep: input.pieces?.notchStep ?? d.pieces.notchStep,
@@ -216,4 +242,52 @@ export function prizeTableOf(e: Economy): PrizeTable {
     month: [cup(e.month[0]), cup(e.month[1]), cup(e.month[2]), none],
     duck: [0, 1, 2, 3].map((i) => ({ coins: e.duck[i], rockets: 0, lifeMinutes: 0 })) as PrizeTable['duck'],
   };
+}
+
+/** A pack's powers moved to the favourite: when it has none of it, its biggest other power becomes it (count kept). */
+export function swapToFavorite<T extends Contents>(c: T, fav: Power): T {
+  if (c[fav] > 0) return c;
+  let from: Power | null = null;
+  for (const p of POWERS) if (p !== fav && c[p] > 0 && (!from || c[p] > c[from])) from = p;
+  if (!from) return c;
+  return { ...c, [fav]: c[from], [from]: 0 };
+}
+
+/** The favourite power from scores (bought with money 3 a power, with coins 2 a pack, used 1 a time); null when nothing. */
+export function favoriteOf(scores: Partial<Record<Power, number>>): Power | null {
+  let best: Power | null = null;
+  for (const p of POWERS) if ((scores[p] ?? 0) > 0 && (!best || (scores[p] ?? 0) > (scores[best] ?? 0))) best = p;
+  return best;
+}
+
+/** One player's economy: the global one, their own values over it, then their favourite's swaps and first offer. */
+export function personalEconomy(global: EconomyInput, own: EconomyInput, fav: Power | null): Economy {
+  const merged: EconomyInput = {
+    ...global, ...own,
+    ...(global.packs || own.packs ? { packs: mergeRecords(global.packs, own.packs) } : {}),
+    ...(global.deals || own.deals ? { deals: mergeRecords(global.deals, own.deals) } : {}),
+    ...(global.continue || own.continue ? { continue: { ...global.continue, ...own.continue } } : {}),
+    ...(global.personal || own.personal ? { personal: { ...global.personal, ...own.personal } } : {}),
+  };
+  const e = economyOf(merged);
+  e.favorite = fav ?? '';
+  if (!fav) return e;
+  const offers = new Set<string>(OFFER_IDS);
+  // Only what the owner did not set by hand for this player is swapped.
+  const mine = (id: string, list: 'packs' | 'deals') => !!own[list]?.[id];
+  if (e.personal.swapToFavorite) {
+    e.packs = e.packs.map((p) => {
+      const where = offers.has(p.id) ? 'offers' : 'packs';
+      return e.personal.swapIn.includes(where) && !mine(p.id, 'packs') ? swapToFavorite(p, fav) : p;
+    });
+    if (e.personal.swapIn.includes('deals')) e.deals = e.deals.map((d) => (mine(d.key, 'deals') ? d : swapToFavorite(d, fav)));
+  }
+  if (e.personal.continueByFavorite && !own.continueFirst) e.continueFirst = OFFER_OF[fav];
+  return e;
+}
+
+function mergeRecords<T>(a?: Record<string, T>, b?: Record<string, T>): Record<string, T> {
+  const out: Record<string, T> = { ...a };
+  for (const [k, v] of Object.entries(b ?? {})) out[k] = { ...(out[k] as object), ...(v as object) } as T;
+  return out;
 }

@@ -5,7 +5,10 @@ import { config } from '../config';
 import { requireAdmin } from '../middleware/auth';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
 import { economyHistory, economyRollback, setEconomy, sfEconomy, sfEconomyInput } from './economy';
-import { ECONOMY_DEFAULT, economyInput } from './economyRules';
+import { ECONOMY_DEFAULT, economyInput, POWERS } from './economyRules';
+import { playerOfToken } from './auth';
+import { economyFor, playerEconomyView, setPlayerEconomy } from './personal';
+import { findPlayers, splitList } from './findPlayers';
 import { cookieOf, PAGE_CSP, passGood, wrap } from './levelReport';
 
 /**
@@ -16,9 +19,10 @@ import { cookieOf, PAGE_CSP, passGood, wrap } from './levelReport';
  *   POST /admin/economy/rollback    { id } back to what it was before that change
  */
 export function economyRoutes(r: Router, slow: RequestHandler): void {
-  r.get('/config/economy', asyncRoute(async (_req, res) => {
+  r.get('/config/economy', asyncRoute(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ success: true, ...(await sfEconomy()) });
+    // With the player's token: their own shop (personal.ts); without: everyone's.
+    res.json({ success: true, ...(await economyFor(playerOfToken(req))) });
   }));
 
   const allowed = (req: Request) => !!config.adminApiKey && (passGood(cookieOf(req), config.adminApiKey) || !!req.get('x-admin-key'));
@@ -45,6 +49,29 @@ export function economyRoutes(r: Router, slow: RequestHandler): void {
     res.set('Cache-Control', 'no-store').json({ success: true, ...(await state()) });
   }));
 
+  /** One player's (or a list's) own values, favourite, and what they get now. */
+  r.get('/admin/economy/player', slow, viaKey, asyncRoute(async (req, res) => {
+    guard(req);
+    const { ids, notFound } = await findPlayers(splitList(String(req.query.q ?? '')));
+    const players = await Promise.all(ids.slice(0, 5).map((id) => playerEconomyView(id)));
+    res.set('Cache-Control', 'no-store').json({ success: true, players, notFound });
+  }));
+
+  r.post('/admin/economy/player', slow, viaKey, json({ limit: '64kb' }), asyncRoute(async (req, res) => {
+    guard(req);
+    const b = z.object({
+      players: z.union([z.string().max(10_000), z.array(z.string().max(64)).max(500)]),
+      input: economyInput.default({}),
+      favorite: z.enum(POWERS).or(z.literal('')).optional(),
+      note: z.string().trim().max(300).default(''),
+    }).safeParse(req.body);
+    if (!b.success) throw new AppError(400, 'bad_request', b.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    const { ids, notFound } = await findPlayers(splitList(b.data.players));
+    if (!ids.length) throw new AppError(404, 'not_found', 'oyuncu bulunamadı: ' + notFound.join(', '));
+    await setPlayerEconomy(ids, b.data.input, b.data.favorite, b.data.note);
+    res.set('Cache-Control', 'no-store').json({ success: true, players: ids.length, notFound });
+  }));
+
   r.post('/admin/economy/rollback', slow, viaKey, json({ limit: '4kb' }), asyncRoute(async (req, res) => {
     guard(req);
     const id = z.object({ id: z.string().min(1).max(64) }).safeParse(req.body);
@@ -59,6 +86,8 @@ function page(): string {
 <p>Smash Festival. Boş bırakılan ya da oyundakiyle aynı olan her değer oyundaki gibi kalır. Değişiklik telefona açılışta ve oyuna dönünce gider; 1.11 ve sonrası sürümlerde. Sıralama ve ördek yarışı ödülleri sunucudan verildiği için eski sürümlerde de geçer.</p>
 <nav><a href="levels">Takılma raporu</a><a href="level-patches">Bölümler</a><a href="ads">Reklam</a><a href="push">Bildirim</a></nav>
 <div id="msg"></div><div id="form">Yükleniyor…</div>
+<h2>Tek oyuncuya özel</h2><p>Bir oyuncunun (ya da listenin) paket içeriğini, en sevdiği gücü ve Continue'da önce gelecek teklifi ayrıca ayarla. Fiyat değişmez. Burada yazdıkların herkes için kuralın önüne geçer.</p>
+<form onsubmit="return false"><label>Oyuncu(lar): kullanıcı adı, oyundaki isim ya da id<input id="pq" placeholder="Colman"></label><button type="button" onclick="pLoad()">Göster</button></form><div id="pview"></div>
 <h2>Geçmiş</h2><div id="hist"></div>
 <style>.grid input{width:90px;padding:6px;margin:0;font-size:14px}.grid td,.grid th{padding:4px 6px}.mod{outline:2px solid var(--blue)}fieldset{border:1px solid var(--line);border-radius:12px;margin:16px 0;padding:8px 14px;background:var(--card)}legend{font-weight:600}</style>
 <script>
@@ -82,6 +111,12 @@ function render(){
  h+='<fieldset><legend>Balon sandıkları (35 sandığın altını)</legend><div class="grid">'+E.balloon.map((v,i)=>'<span style="display:inline-block;margin:3px">'+(i+1)+'. '+inp('b_'+i,v,D.balloon[i])+'</span>').join('')+'</div><p>Roketli sandıklar altın vermez (oyundaki gibi).</p></fieldset>';
  h+='<fieldset><legend>Ördek yarışı ödülleri (altın)</legend><div class="grid"><table><tr><th>1.</th><th>2.</th><th>3.</th><th>4.-10. her biri</th></tr><tr>'+E.duck.map((v,i)=>'<td>'+inp('d_'+i,v,D.duck[i])+'</td>').join('')+'</tr></table></div></fieldset>';
  for(const [k,t] of [['week','Haftalık sıralama'],['month','Aylık sıralama (kupa)']])h+='<fieldset><legend>'+t+' ödülleri</legend><div class="grid"><table><tr><th></th><th>Altın</th><th>Roket</th><th>Sınırsız can (dk)</th></tr>'+[0,1,2].map(i=>'<tr><td>'+(i+1)+'.</td>'+['coins','rockets','lifeMinutes'].map(f=>'<td>'+inp(k+'_'+i+'_'+f,E[k][i][f],D[k][i][f])+'</td>').join('')+'</tr>').join('')+'</table></div></fieldset>';
+ const PS=E.personal;
+ h+='<fieldset><legend>Kişiye özel paketler (herkes için kural)</legend><p>Oyuncunun en sevdiği güç; parayla aldıkları (her güç 3 puan), altınla aldıkları (2) ve bölümlerde kullandıkları (1) toplanarak bulunur. Fiyat değişmez, sadece içerik.</p><div class="grid"><table>'+
+ '<tr><td style="white-space:normal">Pakette o güç yoksa, paketin en büyük gücü onunla değişsin (ör. 3 roket → 3 dev top)</td><td><select id="ps_swap" style="width:auto;padding:6px"><option value="0"'+(PS.swapToFavorite?'':' selected')+'>Kapalı</option><option value="1"'+(PS.swapToFavorite?' selected':'')+'>Açık</option></select></td></tr>'+
+ '<tr><td>Nerelerde</td><td>'+[['packs','Mağaza'],['deals','Kampanyalar'],['offers','Continue teklifleri']].map(([k,t])=>'<label style="display:inline;margin-right:10px"><input type="checkbox" id="ps_in_'+k+'" style="width:auto"'+(PS.swapIn.includes(k)?' checked':'')+'> '+t+'</label>').join('')+'</td></tr>'+
+ '<tr><td style="white-space:normal">Continue ekranında önce o gücün teklifi gelsin</td><td><select id="ps_cont" style="width:auto;padding:6px"><option value="0"'+(PS.continueByFavorite?'':' selected')+'>Kapalı</option><option value="1"'+(PS.continueByFavorite?' selected':'')+'>Açık</option></select></td></tr>'+
+ '<tr><td>Continue ekranında herkese önce bu teklif</td><td><select id="ps_first" style="width:auto;padding:6px">'+[['','Kalan parçaya göre (şu anki)'],['pack_comeback','Comeback (roket)'],['offer_coins','Coin Offer'],['offer_wand','Magic (değnek)'],['offer_giant','Giant (dev top)'],['offer_unlimited','Unlimited'],['offer_power','Power Pack']].map(([v,t])=>'<option value="'+v+'"'+(E.continueFirst===v?' selected':'')+'>'+t+'</option>').join('')+'</select></td></tr></table></div></fieldset>';
  h+='<fieldset><legend>Oyun müziği</legend><select id="music" style="width:auto;padding:6px">'+[['music_game','1 - Şu anki (music_game)'],['music_game2','2 - Daha sert (music_game2)'],['music_game3','3 - Yeni (music_game3)']].map(([v,t])=>'<option value="'+v+'"'+(E.music===v?' selected':'')+'>'+t+'</option>').join('')+'</select><p>Telefonda o müzik dosyası yoksa (eski sürüm) şu anki çalar. Oyuna dönünce ya da açılışta değişir.</p></fieldset>';
  const DB=D.balls,EB=E.balls;
  h+='<fieldset><legend>Top mekanizması (her ayar)</legend><p>Oyuncuya verilen top: bölüm dosyasındaki top × oyuncunun çarpanı (oynayışından öğrenilir), eksi kesinti, artı hediyeler. Değiştirmeden önce bir kez düşün: herkesin bütün bölümlerini etkiler.</p><div class="grid"><table>'+BL.map(([k,t])=>'<tr><td style="white-space:normal">'+t+'</td><td>'+inp('bl_'+k,EB[k],DB[k])+'</td></tr>').join('')+
@@ -104,6 +139,8 @@ function build(){const i={};const diff=(a,b)=>Object.keys(a).some(k=>a[k]!==b[k]
  const d=D.duck.map((_,x)=>n('d_'+x));if(d.some((v,x)=>v!==D.duck[x]))i.duck=d;
  for(const kk of ['week','month']){const a=[0,1,2].map(x=>({coins:n(kk+'_'+x+'_coins'),rockets:n(kk+'_'+x+'_rockets'),lifeMinutes:n(kk+'_'+x+'_lifeMinutes')}));if(a.some((p,x)=>diff(p,{coins:D[kk][x].coins,rockets:D[kk][x].rockets,lifeMinutes:D[kk][x].lifeMinutes})))i[kk]=a}
  if($('music').value!==D.music)i.music=$('music').value;
+ {const ps={swapToFavorite:$('ps_swap').value==='1',continueByFavorite:$('ps_cont').value==='1',swapIn:['packs','deals','offers'].filter(k=>$('ps_in_'+k).checked)};if(ps.swapToFavorite!==D.personal.swapToFavorite||ps.continueByFavorite!==D.personal.continueByFavorite||ps.swapIn.join()!==D.personal.swapIn.join())i.personal=ps;
+  if($('ps_first').value!==D.continueFirst)i.continueFirst=$('ps_first').value}
  {const DB=D.balls,b={};for(const [k] of BL){const v=n('bl_'+k);if(v!==DB[k])b[k]=v}
   const cap=$('bl_capToFile').value==='1';if(cap!==DB.capToFile)b.capToFile=cap;
   const fb=$('bl_firstBalls').value.split(/[\s,;]+/).filter(Boolean).map(Number);if(fb.some(x=>!Number.isInteger(x)))throw new Error('İlk 10 bölümün topları sayı olmalı');if(fb.join()!==DB.firstBalls.join())b.firstBalls=fb;
@@ -119,6 +156,23 @@ async function load(){try{use(await call('?json=1','GET'))}catch(e){say(esc(e.me
 async function save(){try{const input=build();const j=await call('','POST',{input,note:$('note').value});use(j);say('Kaydedildi. Değişen: '+(Object.keys(input).join(', ')||'yok, hepsi oyundaki gibi'))}catch(e){say(esc(e.message),true)}}
 async function reset(){if(!confirm('Hepsi oyundaki haline dönsün mü?'))return;try{use(await call('','POST',{input:{},note:'hepsi oyundaki haline'}));say('Hepsi oyundaki haline döndü.')}catch(e){say(esc(e.message),true)}}
 async function undo(id){if(!confirm('Bu değişiklikten önceki haline dönsün mü?'))return;try{use(await call('/rollback','POST',{id}));say('Geri alındı.')}catch(e){say(esc(e.message),true)}}
+const PW={rocket:'Roket',wand:'Değnek',giant:'Dev top',unlimited:'Sınırsız güç'};
+let PV=null;
+async function pLoad(){try{const r=await fetch('economy/player?q='+encodeURIComponent($('pq').value));const j=await r.json();if(!j.success)throw new Error(j.message);if(!j.players.length){$('pview').innerHTML='<p>Bulunamadı.</p>';return}PV=j.players[0];pRender(j)}catch(e){say(esc(e.message),true)}}
+function pRender(j){const p=PV,t=p.taste,own=p.own.input||{},E2=p.economy;
+ let h=(j.players.length>1?'<p class="err">'+j.players.length+' oyuncu bu isimde; ilki gösteriliyor ('+esc(p.playerId)+'). Kaydet hepsine uygular.</p>':'<p>'+esc(p.playerId)+'</p>')+
+ '<div class="cards"><div><b>'+(t.favorite?PW[t.favorite]:'—')+'</b><span>En sevdiği güç'+(t.set?' (elle)':'')+'</span></div>'+Object.entries(t.scores).map(([k,v])=>'<div><b>'+v+'</b><span>'+PW[k]+' puanı</span></div>').join('')+'</div>'+
+ '<div class="grid"><table><tr><td>En sevdiği güç (elle)</td><td><select id="pf" style="width:auto;padding:6px"><option value="">Oynayışından bulunsun</option>'+Object.entries(PW).map(([k,v])=>'<option value="'+k+'"'+(p.own.favorite===k?' selected':'')+'>'+v+'</option>').join('')+'</select></td></tr>'+
+ '<tr><td>Continue ekranında önce</td><td><select id="pc" style="width:auto;padding:6px">'+[['','Kalan parçaya göre (şu anki)'],['pack_comeback','Comeback (roket)'],['offer_coins','Coin Offer'],['offer_wand','Magic (değnek)'],['offer_giant','Giant (dev top)'],['offer_unlimited','Unlimited'],['offer_power','Power Pack']].map(([v,t2])=>'<option value="'+v+'"'+((own.continueFirst||'')===v?' selected':'')+'>'+(v?t2:'Herkes için kurala göre')+'</option>').join('')+'</select></td></tr></table></div>'+
+ '<p>Şu an aldığı paketler (değiştirdiğin hücreler bu oyuncuya özel kaydedilir):</p><div class="wide grid"><table><tr><th>Paket</th>'+FH.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+E2.packs.map(q=>'<tr><td>'+esc(NAMES[q.id]||q.id)+'</td>'+F.map(f=>'<td>'+inp('pp_'+q.id+'_'+f,q[f],q[f])+'</td>').join('')+'</tr>').join('')+'</table></div>'+
+ '<form onsubmit="return false"><label>Not<input id="pn" value="'+esc(p.own.note||'')+'"></label><button type="button" onclick="pSave()">Bu oyuncu(lar) için kaydet</button><button type="button" style="background:var(--red)" onclick="pClear()">Bu oyuncunun özel ayarlarını sil</button></form>';
+ $('pview').innerHTML=h}
+async function pPost(b){const r=await fetch('economy/player',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!j.success)throw new Error(j.message);return j}
+async function pSave(){try{const own=JSON.parse(JSON.stringify(PV.own.input||{}));const packs=own.packs||{};
+ for(const q of PV.economy.packs){for(const f of F){const v=n('pp_'+q.id+'_'+f);if(v!==q[f]){packs[q.id]=packs[q.id]||{};packs[q.id][f]=v}}}
+ if(Object.keys(packs).length)own.packs=packs;const c=$('pc').value;if(c)own.continueFirst=c;else delete own.continueFirst;
+ const j=await pPost({players:$('pq').value,input:own,favorite:$('pf').value,note:$('pn').value});say('Kaydedildi: '+j.players+' oyuncu.'+(j.notFound.length?' Bulunamayan: '+esc(j.notFound.join(', ')):''));pLoad()}catch(e){say(esc(e.message),true)}}
+async function pClear(){if(!confirm('Bu oyuncunun özel ayarları silinsin mi?'))return;try{await pPost({players:$('pq').value,input:{},favorite:'',note:''});say('Silindi; herkes için kural geçerli.');pLoad()}catch(e){say(esc(e.message),true)}}
 load();
 </script>`);
 }

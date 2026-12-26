@@ -15,6 +15,8 @@ import { levelPatchRoutes } from './levelPatchAdmin';
 import { economyRoutes } from './economyAdmin';
 import { coinsAdminRoutes } from './coinsAdmin';
 import { coinBatch, saveCoinEvents } from './coins';
+import { homeEventsAdminRoutes } from './homeEventsAdmin';
+import { homeEventsFor, sawHomeEvent } from './homeEvents';
 import { saveSfPushToken } from './push';
 import { pushTokenSchema } from './pushRules';
 import { sfVersion } from './versionStore';
@@ -150,6 +152,8 @@ export function createSmashFestivalRouter(): Router {
   economyRoutes(r, limit(900_000, 200));
   // Where the coins come from and go (coinsAdmin.ts).
   coinsAdminRoutes(r, limit(900_000, 300));
+  // Deals and pages put on players' home pages when the owner chooses (homeEventsAdmin.ts).
+  homeEventsAdminRoutes(r, limit(900_000, 300));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 
@@ -168,6 +172,16 @@ export function createSmashFestivalRouter(): Router {
   r.post('/me/coins', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
     const body = coinBatch.parse(req.body);
     res.json({ success: true, ...(await saveCoinEvents(req.playerId, body.events)) });
+  }));
+
+  // The owner's home page events for this player (homeEvents.ts), and one seen.
+  r.get('/me/home', asyncRoute<SfRequest>(async (req, res) => {
+    const level = Math.max(1, Math.min(100_000, Number(req.query.level) || 1));
+    res.set('Cache-Control', 'no-store').json({ success: true, events: await homeEventsFor(req.playerId, level) });
+  }));
+  r.post('/me/home/seen', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
+    await sawHomeEvent(req.playerId, z.string().min(1).max(64).parse(req.body?.id));
+    res.json({ success: true });
   }));
 
   r.post('/me/push', limit(60_000, 10, true), asyncRoute<SfRequest>(async (req, res) => {

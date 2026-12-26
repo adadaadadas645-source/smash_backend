@@ -69,3 +69,35 @@ test('coins: summed by day and source, refunds and spends apart', async () => {
   assert.equal(sourceKey('purchase:pack.small!'), 'purchase_pack_small');
   assert.equal(coinBatch.safeParse({ events: [{ i: 1, t, d: 0, b: 0 }] }).success, false);
 });
+
+test('personal: off by default, then the favourite\'s swaps and first offer', async () => {
+  const { personalEconomy, swapToFavorite, favoriteOf } = await import('../src/smashfestival/economyRules');
+  assert.equal(favoriteOf({ rocket: 2, giant: 5 }), 'giant');
+  assert.equal(favoriteOf({}), null);
+  const c = { coins: 5000, lifeMinutes: 60, balls: 0, rocket: 3, wand: 0, giant: 0, unlimited: 0 };
+  assert.deepEqual(swapToFavorite(c, 'giant'), { ...c, rocket: 0, giant: 3 });
+  assert.deepEqual(swapToFavorite({ ...c, giant: 1 }, 'giant'), { ...c, giant: 1 });
+  // Off: the same as everyone's.
+  assert.deepEqual(personalEconomy({}, {}, 'giant').packs, economyOf({}).packs);
+  const on = personalEconomy({ personal: { swapToFavorite: true, continueByFavorite: true } }, {}, 'giant');
+  assert.equal(on.packs.find((p) => p.id === 'pack_starter')?.giant, 2);
+  assert.equal(on.packs.find((p) => p.id === 'pack_starter')?.rocket, 0);
+  assert.equal(on.continueFirst, 'offer_giant');
+  assert.equal(on.favorite, 'giant');
+  // The owner's own values for a player are kept as written.
+  const own = personalEconomy({ personal: { swapToFavorite: true } }, { packs: { pack_starter: { rocket: 5 } }, continueFirst: 'offer_coins' }, 'giant');
+  assert.equal(own.packs.find((p) => p.id === 'pack_starter')?.rocket, 5);
+  assert.equal(own.continueFirst, 'offer_coins');
+});
+
+test('home events: who sees one, and when', async () => {
+  const { dueFor, homeEventInput } = await import('../src/smashfestival/homeEventsRules');
+  const now = 1_000_000;
+  const e = { ...homeEventInput.parse({ kind: 'deal', deal: 'welcome', start: now - 10, end: now + 10, to: 'players', players: ['p_a'], fromLevel: 10, buyers: 'no' }), id: 'x', createdAt: 0 };
+  assert.equal(dueFor(e, { id: 'p_a', level: 12, buyer: false }, now), true);
+  assert.equal(dueFor(e, { id: 'p_b', level: 12, buyer: false }, now), false);
+  assert.equal(dueFor(e, { id: 'p_a', level: 5, buyer: false }, now), false);
+  assert.equal(dueFor(e, { id: 'p_a', level: 12, buyer: true }, now), false);
+  assert.equal(dueFor(e, { id: 'p_a', level: 12, buyer: false }, now + 20), false);
+  assert.equal(homeEventInput.safeParse({ kind: 'page', start: 1, end: 2 }).success, false);
+});
