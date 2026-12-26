@@ -208,13 +208,20 @@ export async function setOrder(body: z.infer<typeof orderBody>, note = '') {
   return writeSettings('order', { order }, note || 'sıra değişti');
 }
 
-/** Testers by player id or username. */
+/** Testers by player id, username, or the name the game shows. */
 export async function setTesters(add: string[], remove: string[]) {
   const look = async (names: string[]) => {
     const { ids, usernames } = splitNames(names);
     const owners = await Promise.all(usernames.map((u) => sf.usernames().doc(usernameKey(u)).get()));
     const missing: string[] = [];
-    owners.forEach((o, i) => (o.exists && o.get('playerId') ? ids.push(o.get('playerId') as string) : missing.push(usernames[i])));
+    const rest: string[] = [];
+    owners.forEach((o, i) => (o.exists && o.get('playerId') ? ids.push(o.get('playerId') as string) : rest.push(usernames[i])));
+    // Not an account name: the name the game shows (not unique; every player with it, at most 5).
+    for (const n of rest) {
+      const snap = await sf.players().where('name', '==', n).limit(5).get();
+      if (snap.empty) missing.push(n);
+      else snap.docs.forEach((d) => ids.push(d.id));
+    }
     return { ids, missing };
   };
   const a = await look(add);
