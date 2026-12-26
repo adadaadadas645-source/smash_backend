@@ -90,7 +90,7 @@ export function levelPatchRoutes(r: Router, slow: RequestHandler): void {
       res.redirect(303, 'levels');
       return;
     }
-    if (req.get('x-admin-key')) res.set('Cache-Control', 'no-store').json({ success: true, ...(await overview()) });
+    if (req.get('x-admin-key') || req.query.json === '1') res.set('Cache-Control', 'no-store').json({ success: true, ...(await overview()) });
     else res.status(200).set('Cache-Control', 'no-store').set('Content-Security-Policy', PAGE_CSP).type('html').send(page());
   }));
 
@@ -276,7 +276,7 @@ function renderLook(j){const sp=s=>['slide','lift','spin','wagon'].filter(k=>s[k
  '<details><summary>Parça numaraları ('+j.pieceList.length+')</summary><div class="wide"><table><tr><th>No</th><th>Parça</th><th>Boy</th><th>Masa</th><th>x</th><th>y</th><th>z</th></tr>'+j.pieceList.map(p=>'<tr><td>'+p.i+'</td><td>'+esc(NAMES[p.type]||p.type)+' ('+p.type+')</td><td>'+p.size+'</td><td>'+p.tableId+'</td><td>'+p.pos.x+'</td><td>'+p.pos.y+'</td><td>'+p.pos.z+'</td></tr>').join('')+'</table></div></details>'}
 async function look(){try{const n=+$('lookN').value;const j=await call('/level/'+n,'GET');renderLook(j);$('levels').value=n;const h=await call('/history?level='+n+'&limit=20','GET');$('look').innerHTML+=hist(h.history)}catch(e){say(esc(e.message),true)}}
 function hist(rows){if(!rows.length)return '<p>Geçmiş yok.</p>';return '<div class="wide"><table><tr><th>Ne zaman</th><th>Ne</th><th>Not</th><th></th></tr>'+rows.map(h=>'<tr><td>'+new Date(h.at).toLocaleString('tr-TR')+'</td><td>'+(h.kind==='patch'?'Bölüm dosyası '+h.file+(h.after?(h.after.test?' (test)':' (yayında)'):' → oyundaki hali'):esc(h.kind))+'</td><td style="white-space:normal">'+esc(h.note||'')+'</td><td><a href="#" onclick="undo({id:\\''+h.id+'\\'});return false">bunu geri al</a> · <a href="#" onclick="undo({batch:\\''+h.batch+'\\'});return false">hepsini (aynı anda yapılanlar)</a></td></tr>').join('')+'</table></div>'}
-async function load(){try{const j=await call('','GET');
+async function load(){try{const j=await call('?json=1','GET');
  $('cards').innerHTML='<div><b>'+(j.enabled?'Açık':'Kapalı')+'</b><span>Sunucudan bölüm değişikliği</span></div><div><b>'+j.patches.length+'</b><span>Değişen bölüm dosyası</span></div><div><b>'+j.patches.filter(p=>p.test).length+'</b><span>Sadece testte</span></div><div><b>'+Object.keys(j.order).length+'</b><span>Yeri değişen bölüm</span></div><div><b>'+j.testers.length+'</b><span>Test oyuncusu</span></div>';
  const t=$('toggle');t.textContent=j.enabled?'Hepsini kapat (herkes oyundaki bölümleri oynasın)':'Tekrar aç';t.style.background=j.enabled?'var(--red)':'';t.onclick=async()=>{if(!confirm(j.enabled?'Kapatılsın mı? Değişiklikler silinmez, sadece durur.':'Açılsın mı?'))return;try{await call('/enabled','POST',{enabled:!j.enabled});load()}catch(e){say(esc(e.message),true)}};
  $('order').innerHTML=Object.keys(j.order).length?'<p>'+Object.entries(j.order).map(([s,f])=>'Bölüm '+s+' → dosya '+f).join(', ')+'</p>':'<p>Sıra oyundaki gibi.</p>';
