@@ -28,6 +28,8 @@ export const levelResultSchema = z.object({
   /** Balls added after running out: watched for, or paid with coins. */
   extraBalls: z.number().int().min(0).max(500).default(0),
   shots: z.number().int().min(0).max(1000),
+  /** Of the shots, those whose ball met a piece or an obstacle (older games send none). */
+  hits: z.number().int().min(0).max(1000).optional(),
   blocksTotal: z.number().int().min(1).max(5000),
   blocksLeft: z.number().int().min(0).max(5000),
   powers: z

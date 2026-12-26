@@ -43,3 +43,9 @@ test('level result: dealt from the written table is marked, older games send not
   assert.equal(levelResultSchema.parse(base).fixed, false);
   assert.equal(levelResultSchema.parse({ ...base, fixed: true }).fixed, true);
 });
+
+test('level result: the shots that met the table are kept when sent', () => {
+  const base = { level: 20, won: false, ballsGiven: 20, ballsLeft: 0, shots: 20, blocksTotal: 90, blocksLeft: 30 };
+  assert.equal(levelResultSchema.parse(base).hits, undefined);
+  assert.equal(levelResultSchema.parse({ ...base, hits: 6 }).hits, 6);
+});
