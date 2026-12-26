@@ -20,6 +20,8 @@ export const levelResultSchema = z.object({
   won: z.boolean(),
   /** Left in the middle (or the game closed): kept to look at, no measure of how they play. */
   quit: z.boolean().default(false),
+  /** Dealt from smash_festival_level_balls with the mechanism off (levelBalls.ts): kept to look at, no measure of how they play. */
+  fixed: z.boolean().default(false),
   /** Dealt at the start (after this player's factor), and still in hand at the end. */
   ballsGiven: z.number().int().min(1).max(500),
   ballsLeft: z.number().int().min(0).max(500),

@@ -8,6 +8,7 @@ import { errorInfo } from '../utils/safeLog';
 import { account, deletePage, saveSchema } from './account';
 import { sfAdsPlatform } from './ads';
 import { sfAds } from './adsStore';
+import { sfLevelBalls } from './levelBalls';
 import { sfVersion } from './versionStore';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
@@ -35,6 +36,7 @@ import { dropOldLogs, sfLog } from './store';
  * GET, POST /account/delete                   the same from a web page, with the username and password (Google Play asks for one)
  * GET  /config/ads/ios|android                → the ads' ids and numbers (ads.ts); no token, it says nothing about anyone
  * GET  /config/version/ios|android            → { enabled, latest, min, url, latestCode } for the Update card (version.ts); no token
+ * GET  /config/levels                         → { mechanism, retryBonus, balls[1000] } who decides a level's balls (levelBalls.ts); no token
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
@@ -115,6 +117,11 @@ export function createSmashFestivalRouter(): Router {
     if (!platform.success) throw new AppError(404, 'not_found');
     res.set('Cache-Control', 'public, max-age=60');
     res.json({ success: true, platform: platform.data, ...(await sfVersion(platform.data)) });
+  }));
+
+  r.get('/config/levels', asyncRoute(async (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ success: true, ...(await sfLevelBalls()) });
   }));
 
   // The owner's page (levelReport.ts): where the players get stuck.

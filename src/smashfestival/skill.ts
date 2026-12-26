@@ -23,7 +23,7 @@ export const skill = {
       at: FieldValue.serverTimestamp(),
       expireAt: Timestamp.fromMillis(Date.now() + KEEP_DAYS * DAY),
     };
-    if (r.quit) {
+    if (r.quit || r.fixed) {
       const [p] = await Promise.all([ref.get(), sf.levelResults().doc().create(row)]);
       return { plan: planOf({ ...SKILL_START, ...((p.get('skill') as Skill | undefined) ?? {}) }) };
     }

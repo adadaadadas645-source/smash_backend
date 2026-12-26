@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LEVEL_BALLS_SEED } from '../src/smashfestival/levelBallsSeed';
+import { ballsOf, LEVEL_BALLS_COUNT, switchesOf, tableOf } from '../src/smashfestival/levelBallsRules';
+import { levelResultSchema } from '../src/smashfestival/skillRules';
+
+test('level balls: both switches stay on unless set to false', () => {
+  assert.deepEqual(switchesOf(undefined), { mechanism: true, retryBonus: true });
+  assert.deepEqual(switchesOf({ mechanism: 'false', retryBonus: 0 }), { mechanism: true, retryBonus: true });
+  assert.deepEqual(switchesOf({ mechanism: false }), { mechanism: false, retryBonus: true });
+  assert.deepEqual(switchesOf({ mechanism: false, retryBonus: false }), { mechanism: false, retryBonus: false });
+});
+
+test('level balls: a written number in range, else not written', () => {
+  assert.equal(ballsOf(20), 20);
+  assert.equal(ballsOf(19.6), 20);
+  assert.equal(ballsOf('25'), 25);
+  for (const bad of [0, -3, 201, 'x', '', null, undefined, NaN]) assert.equal(ballsOf(bad), 0);
+});
+
+test('level balls: the collection as a list of 1000, by document id', () => {
+  const t = tableOf([
+    { id: '1', data: { balls: 9 } },
+    { id: '15', data: { balls: 20 } },
+    { id: '1000', data: { balls: 30 } },
+    { id: '1001', data: { balls: 5 } },
+    { id: 'abc', data: { balls: 5 } },
+    { id: '7', data: { balls: 'lots' } },
+  ]);
+  assert.equal(t.length, LEVEL_BALLS_COUNT);
+  assert.deepEqual([t[0], t[14], t[999], t[6], t[1]], [9, 20, 30, 0, 0]);
+});
+
+test('level balls: the first values are what a player gets today before the measure', () => {
+  assert.equal(LEVEL_BALLS_SEED.length, LEVEL_BALLS_COUNT);
+  assert.deepEqual(LEVEL_BALLS_SEED.slice(0, 10).map((r) => r[2]), [9, 9, 9, 11, 12, 14, 8, 12, 12, 15]);
+  assert.ok(LEVEL_BALLS_SEED.slice(10, 15).every((r) => r[2] === Math.min(r[0], 16)));
+  assert.ok(LEVEL_BALLS_SEED.slice(15).every((r) => r[2] === r[0] && ballsOf(r[2]) === r[2]));
+});
+
+test('level result: dealt from the written table is marked, older games send nothing', () => {
+  const base = { level: 20, won: true, ballsGiven: 20, ballsLeft: 3, shots: 17, blocksTotal: 90, blocksLeft: 0 };
+  assert.equal(levelResultSchema.parse(base).fixed, false);
+  assert.equal(levelResultSchema.parse({ ...base, fixed: true }).fixed, true);
+});

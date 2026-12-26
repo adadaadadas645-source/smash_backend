@@ -22,6 +22,8 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_level_results/{auto}        a level finished: balls, blocks, powers, continues (skill.ts), kept 120 days
  * smash_festival_config/ads_{ios|android}  the ads' ids and numbers, when changed from those in ads.ts
  * smash_festival_config/version_{ios|android} the newest and the oldest allowed version in each store (version.ts)
+ * smash_festival_config/levels               { mechanism, retryBonus }: who decides a level's balls (levelBalls.ts)
+ * smash_festival_level_balls/{level 1..1000} { balls }: every player's balls at that level while mechanism is false
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
  * SMASH_FESTIVAL_PREFIX is only for tests.
@@ -44,6 +46,7 @@ export const sf = {
   config: at('config'),
   logs: at('logs'),
   levelResults: at('level_results'),
+  levelBalls: at('level_balls'),
 };
 
 const DAY = 86_400_000;
