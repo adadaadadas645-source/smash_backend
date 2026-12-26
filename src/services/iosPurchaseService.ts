@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { mailSale } from './saleMail';
 import { config } from '../config';
 import { AppError } from '../middleware/errorHandler';
 import { col, FieldValue, Timestamp } from '../firebase';
@@ -179,6 +180,12 @@ export const iosPurchaseService = {
     const done = { ...data, environment, grant: product };
     logBusinessEvent('purchase_ios_granted', done);
     dbLog.event('purchase_ios_granted', done, playerId);
+    // The owner's sale mail (saleMail.ts): nothing waits for it, nothing fails with it.
+    mailSale({
+      game: 'Kingdom Smash', platform: 'iOS', playerId, playersCollection: config.collections.players, productId: product.id, contents: product,
+      price: t.price != null ? t.price / 1000 : null, currency: t.currency ?? null, country: t.storefront ?? null,
+      environment, transactionId: t.transactionId, at: t.purchaseDate,
+    });
     return { ...base, status: 'granted', grant: true, product, environment, verifiedBy: 'app_store_api' };
   },
 

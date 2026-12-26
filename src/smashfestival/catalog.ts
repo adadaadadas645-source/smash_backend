@@ -42,6 +42,14 @@ export const SF_PRODUCTS: SfProduct[] = [
   p('remove_ads', 0, { once: true, noAds: true }),
 ];
 
+/** The shop's prices as written in the game (TRY), for a sale mail when the store's own is not known. */
+export const SF_LIST_PRICES: Record<string, string> = {
+  pack_starter: 'TRY 149.99', pack_power: 'TRY 399.99', pack_small: 'TRY 599.99', pack_medium: 'TRY 1299.99', pack_large: 'TRY 2499.99',
+  coins_1000: 'TRY 119.99', coins_5000: 'TRY 499.99', coins_10000: 'TRY 999.99', coins_25000: 'TRY 1999.99', coins_50000: 'TRY 3499.99',
+  coins_100000: 'TRY 5999.99', pack_comeback: 'TRY 299.99', offer_coins: 'TRY 149.99', offer_wand: 'TRY 329.99', offer_giant: 'TRY 349.99',
+  offer_unlimited: 'TRY 349.99', offer_power: 'TRY 399.99', remove_ads: 'TRY 599.99',
+};
+
 export const findSfProduct = (id: string): SfProduct | undefined => SF_PRODUCTS.find((x) => x.id === id);
 
 /**

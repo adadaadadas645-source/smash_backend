@@ -4,7 +4,8 @@ import { AppError } from '../middleware/errorHandler';
 import { ProductPurchase } from '../services/googlePlay';
 import { parseUnityReceipt, signatureValid } from '../services/receipt';
 import { currentContext } from '../utils/context';
-import { findSfProduct, SfProduct } from './catalog';
+import { findSfProduct, SF_LIST_PRICES, SfProduct } from './catalog';
+import { mailSale } from '../services/saleMail';
 import { checkSfPurchase, sfPlay } from './play';
 import { sf, sfLog } from './store';
 
@@ -35,7 +36,7 @@ export interface SfPurchaseAnswer {
 
 const environmentOf = (g: ProductPurchase | null) => (!g ? 'unknown' : g.purchaseType === undefined ? 'production' : g.purchaseType === 0 ? 'test' : g.purchaseType === 1 ? 'promo' : 'other');
 
-export async function verifySfPurchase(playerId: string, input: { receipt: string; productId?: string }): Promise<SfPurchaseAnswer> {
+export async function verifySfPurchase(playerId: string, input: { receipt: string; productId?: string; price?: number; currency?: string }): Promise<SfPurchaseAnswer> {
   const parsed = parseUnityReceipt(input.receipt);
   const bought = parsed.purchase;
   const tokenHash = createHash('sha256').update(bought.purchaseToken).digest('hex');
@@ -110,6 +111,11 @@ export async function verifySfPurchase(playerId: string, input: { receipt: strin
     return { ...no(fault), environment, verifiedBy };
   }
   sfLog('purchase_granted', playerId, { ...base, orderId, environment, verifiedBy });
+  mailSale({
+    game: 'Smash Festival', platform: 'Android', playerId, playersCollection: sf.players().path, productId: product.id, contents: product,
+    price: input.price ?? null, currency: input.currency ?? null, listPrice: SF_LIST_PRICES[product.id] ?? null,
+    country: google?.regionCode ?? null, environment, orderId,
+  });
   return { ...base, orderId, status: 'granted', grant: true, environment, verifiedBy, contents: product };
 }
 

@@ -16,6 +16,7 @@ import { economyRoutes } from './economyAdmin';
 import { coinsAdminRoutes } from './coinsAdmin';
 import { coinBatch, saveCoinEvents } from './coins';
 import { homeEventsAdminRoutes } from './homeEventsAdmin';
+import { salesAdminRoutes } from './salesAdmin';
 import { homeEventsFor, sawHomeEvent } from './homeEvents';
 import { saveSfPushToken } from './push';
 import { pushTokenSchema } from './pushRules';
@@ -154,6 +155,8 @@ export function createSmashFestivalRouter(): Router {
   coinsAdminRoutes(r, limit(900_000, 300));
   // Deals and pages put on players' home pages when the owner chooses (homeEventsAdmin.ts).
   homeEventsAdminRoutes(r, limit(900_000, 300));
+  // Every purchase so far, both games, and a test of the sale mails (salesAdmin.ts).
+  salesAdminRoutes(r, limit(900_000, 100));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 
@@ -225,8 +228,15 @@ export function createSmashFestivalRouter(): Router {
   }));
 
   r.post('/purchases/verify', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
-    const b = z.object({ productId: z.string().max(64).optional(), receipt: z.string().min(20).max(20_000) }).parse(req.body);
-    res.json({ success: true, ...(await verifySfPurchase(req.playerId, b)) });
+    const b = z.object({
+      productId: z.string().max(64).optional(), receipt: z.string().min(20).max(20_000),
+      // What the store showed the player (from 1.12), only for the owner's sale mail.
+      // Never a reason to refuse a purchase: anything odd is dropped.
+      price: z.unknown().optional(), currency: z.unknown().optional(),
+    }).parse(req.body);
+    const price = typeof b.price === 'number' && b.price > 0 && b.price < 1_000_000 ? b.price : undefined;
+    const currency = typeof b.currency === 'string' && /^[A-Z]{3}$/.test(b.currency) ? b.currency : undefined;
+    res.json({ success: true, ...(await verifySfPurchase(req.playerId, { productId: b.productId, receipt: b.receipt, price, currency })) });
   }));
 
   r.post('/purchases/ios/verify', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {

@@ -3,7 +3,8 @@ import { FieldValue, Timestamp } from '../firebase';
 import { AppError } from '../middleware/errorHandler';
 import { currentContext } from '../utils/context';
 import { checkSfTransaction, sfApple } from './apple';
-import { findSfIosProduct } from './catalog';
+import { findSfIosProduct, SF_LIST_PRICES } from './catalog';
+import { mailSale } from '../services/saleMail';
 import { fromRecord, SfPurchaseAnswer, writeOnce } from './purchases';
 import { sf, sfLog } from './store';
 
@@ -78,5 +79,10 @@ export async function verifySfIosPurchase(playerId: string, input: { productId?:
   if (raced) return fromRecord(raced, playerId, product, base);
   if (fault) return no(fault);
   sfLog('purchase_ios_granted', playerId, { ...base, environment });
+  mailSale({
+    game: 'Smash Festival', platform: 'iOS', playerId, playersCollection: sf.players().path, productId: product.id, contents: product,
+    price: t.price != null ? t.price / 1000 : null, currency: t.currency ?? null, listPrice: SF_LIST_PRICES[product.id] ?? null,
+    country: t.storefront ?? null, environment, transactionId: t.transactionId, at: t.purchaseDate,
+  });
   return { ...base, status: 'granted', grant: true, environment, verifiedBy: 'apple_api', contents: product };
 }

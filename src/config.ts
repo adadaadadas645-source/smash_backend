@@ -90,6 +90,20 @@ const schema = z.object({
   ADS_PROVIDER_ANDROID: z.enum(['levelplay', 'admob']).default('levelplay'),
   /** iOS: "levelplay" only for now (no AdMob ad units for the iOS app). */
   ADS_PROVIDER_IOS: z.enum(['levelplay', 'admob']).default('levelplay'),
+
+  /**
+   * Sale mails (services/saleMail.ts): every purchase of both games to MAIL_TO. Gmail: SMTP_USER the Gmail address,
+   * SMTP_PASS an App Password (Google account > Security > App passwords). Or RESEND_API_KEY. Neither: no mail.
+   */
+  MAIL_TO: z.string().default('iammustafakucukkoc@gmail.com'),
+  MAIL_FROM: z.string().optional(),
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: int(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  /** Test (sandbox, license tester) purchases mailed too, marked TEST. */
+  MAIL_TEST_SALES: bool(true),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -109,6 +123,14 @@ export const config = {
   port: env.PORT,
   logLevel: env.LOG_LEVEL ?? (env.NODE_ENV === 'production' ? 'info' : 'debug'),
   version: process.env.RENDER_GIT_COMMIT?.slice(0, 7) || process.env.npm_package_version || 'dev',
+
+  mail: {
+    to: env.MAIL_TO,
+    from: env.MAIL_FROM,
+    smtp: { host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS },
+    resendKey: env.RESEND_API_KEY,
+    testSales: env.MAIL_TEST_SALES,
+  },
 
   firebase: {
     serviceAccountKey: env.FIREBASE_SERVICE_ACCOUNT_KEY,

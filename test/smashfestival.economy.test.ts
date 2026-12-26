@@ -101,3 +101,15 @@ test('home events: who sees one, and when', async () => {
   assert.equal(dueFor(e, { id: 'p_a', level: 12, buyer: false }, now + 20), false);
   assert.equal(homeEventInput.safeParse({ kind: 'page', start: 1, end: 2 }).success, false);
 });
+
+test('sale mail: who, what, price, test marked', async () => {
+  process.env.JWT_SECRET ??= 'x'.repeat(40);
+  process.env.DEVICE_SECRET_PEPPER ??= 'y'.repeat(20);
+  const { saleText } = await import('../src/services/saleMail');
+  const m = saleText({ game: 'Smash Festival', platform: 'iOS', playerId: 'p_1', playersCollection: 'x', productId: 'pack_small', contents: { id: 'pack_small', coins: 5000, wand: 2, giant: 0 }, price: 4.99, currency: 'USD', environment: 'Production' }, { username: 'Cey', country: 'DE', passed: 300 });
+  assert.match(m.subject, /Cey pack_small aldı/);
+  assert.match(m.subject, /4,99 USD/);
+  assert.match(m.text, /Altın: 5000, Sihirli değnek: 2/);
+  assert.equal(m.test, false);
+  assert.equal(saleText({ game: 'Kingdom Smash', platform: 'Android', playerId: 'p_2', playersCollection: 'x', productId: 'remove_ads', environment: 'sandbox', listPrice: 'TRY 599.99' }, undefined).test, true);
+});
