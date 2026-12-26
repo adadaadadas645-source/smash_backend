@@ -32,3 +32,13 @@ test('economy: bad values are refused, bad stored ones dropped', () => {
   assert.equal(economyInput.safeParse({ balloon: [1, 2] }).success, false);
   assert.deepEqual(inputOf({ lives: { max: 'x' }, cut: { buyer: 0.25 }, junk: 1 }), { cut: { buyer: 0.25 } });
 });
+
+test('economy: the pieces, as the game has them unless set', () => {
+  const d = economyOf({}).pieces;
+  assert.equal(d.sturdiness, 1.12);
+  assert.deepEqual(d.types.find((k) => k.type === 61), { type: 61, name: 'buz', notches: 5, notchesBig: 7, mass: 1 });
+  const e = economyOf(economyInput.parse({ pieces: { types: { 21: { mass: 0.8, notches: 1 } } } })).pieces;
+  assert.deepEqual(e.types.find((k) => k.type === 21), { type: 21, name: 'taş', notches: 1, notchesBig: 2, mass: 0.8 });
+  assert.equal(e.jarBreak, 20);
+  assert.equal(economyInput.safeParse({ pieces: { types: { 99: { mass: 1 } } } }).success, false);
+});

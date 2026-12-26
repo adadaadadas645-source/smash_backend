@@ -16,6 +16,8 @@ import { PRIZES, type Prize, type PrizeTable } from './rules';
  *   balloon          the coins of each of the Captain's Balloon's 35 chests
  *   duck             the Duck Race's coins for the 1st, 2nd, 3rd and each of the 4th to 10th
  *   week, month      the lasting list's prizes for the first three
+ *   pieces           how sturdy the pieces are against the ball (BSSmashObject): the overall factor, one step's worth, the blow
+ *                    that breaks a jar, and per kind its steps (a big piece of it: notchesBig) and its weight (1 = as now)
  */
 export const BALLOON_CHESTS = 35;
 export const BALLOON_COINS = [30, 35, 45, 55, 65, 75, 90, 100, 110, 125, 140, 155, 170, 190, 240, 260, 280, 300, 320, 340, 360, 380, 400, 420, 450, 470, 490, 510, 530, 550, 580, 610, 640, 680, 900];
@@ -26,6 +28,15 @@ const DEALS: (Contents & { key: string })[] = [
   ['mega_unlimited', 1400, 4, 0, 0, 0, 2], ['lucky_rocket', 1250, 3, 2, 0, 0, 0], ['treasure_giant', 1350, 5, 0, 0, 2, 0],
   ['mega_wand', 1450, 2, 0, 2, 0, 0], ['special_unlimited', 1300, 1, 0, 0, 0, 2], ['treasure_rocket', 1450, 4, 2, 0, 0, 0],
 ].map(([key, coins, hours, rocket, wand, giant, unlimited]) => ({ key: key as string, coins: coins as number, lifeMinutes: (hours as number) * 60, balls: 0, rocket: rocket as number, wand: wand as number, giant: giant as number, unlimited: unlimited as number }));
+
+export interface PieceKind { type: number; name: string; notches: number; notchesBig: number; mass: number }
+/** As in BSSmashObject.NotchesOf (Dec 23 2026); mass a factor on the game's own weight. */
+const PIECE_KINDS: PieceKind[] = [
+  [1, 'teneke', 5], [2, 'külah', 7], [3, 'blok', 4], [11, 'kavanoz', 2], [12, 'kavanoz', 2], [13, 'kavanoz', 2], [14, 'kavanoz', 2],
+  [15, 'kavanoz', 2], [16, 'kavanoz', 2], [21, 'taş', 2], [22, 'taş', 2], [31, 'kurt deliği', 0], [41, 'tahta kutu', 4], [42, 'kütük', 4],
+  [51, 'TNT', 0], [61, 'buz', 5, 7], [62, 'buz', 5, 7],
+].map(([type, name, notches, big]) => ({ type: type as number, name: name as string, notches: notches as number, notchesBig: (big ?? notches) as number, mass: 1 }));
+export const PIECE_TYPE_IDS = PIECE_KINDS.map((k) => String(k.type));
 
 export const DEAL_KEYS = DEALS.map((d) => d.key);
 export const PACK_IDS = SF_PRODUCTS.filter((p) => !p.noAds).map((p) => p.id);
@@ -52,6 +63,14 @@ export const economyInput = z.object({
   duck: z.array(count(1_000_000)).length(4),
   week: z.array(prize).length(3),
   month: z.array(prize).length(3),
+  pieces: z.object({
+    sturdiness: z.number().min(0.5).max(3),
+    notchStep: z.number().min(0).max(0.5),
+    jarBreak: z.number().min(5).max(60),
+    types: z.record(z.string().refine((t) => PIECE_TYPE_IDS.includes(t), 'unknown piece'), z.object({
+      notches: z.number().int().min(0).max(20), notchesBig: z.number().int().min(0).max(20), mass: z.number().min(0.2).max(5),
+    }).partial()),
+  }).partial(),
 }).partial();
 export type EconomyInput = z.infer<typeof economyInput>;
 
@@ -66,6 +85,7 @@ export interface Economy {
   duck: number[];
   week: Prize[];
   month: Prize[];
+  pieces: { sturdiness: number; notchStep: number; jarBreak: number; types: PieceKind[] };
 }
 
 const ownContents = (p: (typeof SF_PRODUCTS)[number]): Contents => ({
@@ -85,6 +105,7 @@ export const ECONOMY_DEFAULT: Economy = {
   duck: PRIZES.duck.map((p) => p.coins),
   week: PRIZES.week.slice(0, 3).map(plainPrize),
   month: PRIZES.month.slice(0, 3).map(plainPrize),
+  pieces: { sturdiness: 1.12, notchStep: 0.1, jarBreak: 20, types: PIECE_KINDS },
 };
 
 /** What is stored, read leniently: anything that does not parse is dropped field by field, its default stays. */
@@ -117,6 +138,12 @@ export function economyOf(input: EconomyInput): Economy {
     duck: input.duck ?? d.duck,
     week: input.week ?? d.week,
     month: input.month ?? d.month,
+    pieces: {
+      sturdiness: input.pieces?.sturdiness ?? d.pieces.sturdiness,
+      notchStep: input.pieces?.notchStep ?? d.pieces.notchStep,
+      jarBreak: input.pieces?.jarBreak ?? d.pieces.jarBreak,
+      types: d.pieces.types.map((k) => ({ ...k, ...input.pieces?.types?.[String(k.type)] })),
+    },
   };
 }
 
