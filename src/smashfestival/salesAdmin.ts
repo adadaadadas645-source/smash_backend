@@ -5,6 +5,8 @@ import { db } from '../firebase';
 import { requireAdmin } from '../middleware/auth';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
 import { mailOwner, mailReady } from '../services/mailer';
+import { saleText } from '../services/saleMail';
+import { findSfProduct } from './catalog';
 import { cookieOf, PAGE_CSP, passGood, wrap } from './levelReport';
 import { SF_LIST_PRICES } from './catalog';
 import { sf } from './store';
@@ -61,6 +63,25 @@ export function salesAdminRoutes(r: Router, slow: RequestHandler): void {
     const game = req.query.game === 'kingdom' ? 'kingdom' : 'sf';
     if (req.get('x-admin-key') || req.query.json === '1') res.json({ success: true, game, mailReady: mailReady(), sales: await sales(game) });
     else res.set('Content-Security-Policy', PAGE_CSP).type('html').send(page());
+  }));
+
+  /** The sales so far, one mail each (Smash Festival, or Kingdom Smash with game=kingdom); the real ones only unless all=1. */
+  r.post('/admin/sales/resend', slow, viaKey, asyncRoute(async (req, res) => {
+    if (!config.adminApiKey) throw new AppError(404, 'not_found');
+    if (!allowed(req)) throw new AppError(401, 'invalid_admin_key');
+    const game = req.query.game === 'kingdom' ? 'kingdom' : 'sf';
+    const all = (await sales(game)).filter((x) => req.query.all === '1' || (x.status === 'granted' && !/sandbox|test|xcode/i.test(x.environment)));
+    const list = all.slice(0, 50).reverse();
+    let sent = 0;
+    for (const x of list) {
+      const m = saleText({
+        game: game === 'sf' ? 'Smash Festival' : 'Kingdom Smash', platform: x.store === 'iOS' ? 'iOS' : 'Android', playerId: x.playerId,
+        playersCollection: '', productId: x.productId, contents: game === 'sf' ? findSfProduct(x.productId) ?? null : null,
+        listPrice: x.price, country: x.country, environment: x.environment, orderId: x.orderId, at: x.at,
+      }, { name: x.name, username: x.username, country: x.country });
+      if (await mailOwner('(Geçmiş satış) ' + m.subject, m.html, m.text)) sent++;
+    }
+    res.set('Cache-Control', 'no-store').json({ success: true, sent, of: list.length });
   }));
 
   r.post('/admin/sales/test-mail', slow, viaKey, asyncRoute(async (req, res) => {
