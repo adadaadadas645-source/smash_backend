@@ -52,6 +52,8 @@ export const sf = {
   levelResults: at('level_results'),
   levelBalls: at('level_balls'),
   levelPatches: at('level_patches'),
+  coinDays: at('coin_days'),
+  coinPlayers: at('coin_players'),
   levelPatchHistory: at('level_patch_history'),
 };
 

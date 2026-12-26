@@ -13,6 +13,8 @@ import { adsAdminRoutes } from './adsAdmin';
 import { pushAdminRoutes } from './pushAdmin';
 import { levelPatchRoutes } from './levelPatchAdmin';
 import { economyRoutes } from './economyAdmin';
+import { coinsAdminRoutes } from './coinsAdmin';
+import { coinBatch, saveCoinEvents } from './coins';
 import { saveSfPushToken } from './push';
 import { pushTokenSchema } from './pushRules';
 import { sfVersion } from './versionStore';
@@ -48,6 +50,7 @@ import { dropOldLogs, sfLog } from './store';
  * GET  /config/economy                       → lives, cuts, "Continue?", shop contents, deals, chests, prizes (economyAdmin.ts); no token
  * GET  /config/level-patches?label=…         → the owner's level changes, order and switch (levelPatchAdmin.ts); no token
  * GET  /config/levels                         → { mechanism, retryBonus, balls[1000] } who decides a level's balls (levelBalls.ts); no token
+ * POST /me/coins      { events: [{ i, t, d, b, l, s }] } → { taken, seq } the coins' ledger (coins.ts)
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
  * POST /wins           { passed, firstTry }   → { passed, week, month, duck }
@@ -145,6 +148,8 @@ export function createSmashFestivalRouter(): Router {
   levelPatchRoutes(r, limit(900_000, 600));
   // The economy (economyAdmin.ts): lives, cuts, "Continue?", shop contents, deals, chests, prizes.
   economyRoutes(r, limit(900_000, 200));
+  // Where the coins come from and go (coinsAdmin.ts).
+  coinsAdminRoutes(r, limit(900_000, 300));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 
@@ -159,6 +164,12 @@ export function createSmashFestivalRouter(): Router {
     await account.remove(req.playerId, 'game');
     res.json({ success: true, deleted: true });
   }));
+  // The coins' ledger (coins.ts): every coin in and out, in batches, each counted once.
+  r.post('/me/coins', limit(60_000, 30, true), asyncRoute<SfRequest>(async (req, res) => {
+    const body = coinBatch.parse(req.body);
+    res.json({ success: true, ...(await saveCoinEvents(req.playerId, body.events)) });
+  }));
+
   r.post('/me/push', limit(60_000, 10, true), asyncRoute<SfRequest>(async (req, res) => {
     const body = pushTokenSchema.parse(req.body);
     await saveSfPushToken(req.playerId, body.token, body.env);

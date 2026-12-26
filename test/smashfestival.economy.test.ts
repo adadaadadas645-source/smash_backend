@@ -55,3 +55,17 @@ test('economy: the balls\' measure, as the game has it unless set', () => {
   assert.equal(e.extra.length, 2);
   assert.equal(economyInput.safeParse({ balls: { minFactor: 0.9, maxFactor: 0.8 } }).success, false);
 });
+
+test('coins: summed by day and source, refunds and spends apart', async () => {
+  const { sumByDay, sourceKey, coinBatch } = await import('../src/smashfestival/coinsRules');
+  const now = Date.UTC(2026, 11, 26, 12);
+  const t = Math.floor(now / 1000);
+  const days = sumByDay(coinBatch.parse({ events: [
+    { i: 1, t, d: 25, b: 125, s: 'level_win' }, { i: 2, t, d: 25, b: 150, s: 'level_win' },
+    { i: 3, t, d: -900, b: 0, s: 'continue' }, { i: 4, t: t - 86_400, d: 300, b: 300, s: 'deal_welcome' },
+  ] }).events, now);
+  assert.deepEqual(days.get('2026-12-26'), { in: { level_win: 50 }, out: { continue: 900 }, n: { level_win: 2, continue: 1 } });
+  assert.deepEqual(days.get('2026-12-25')?.in, { deal_welcome: 300 });
+  assert.equal(sourceKey('purchase:pack.small!'), 'purchase_pack_small');
+  assert.equal(coinBatch.safeParse({ events: [{ i: 1, t, d: 0, b: 0 }] }).success, false);
+});
