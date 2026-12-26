@@ -9,6 +9,7 @@ import { account, deletePage, saveSchema } from './account';
 import { sfAdsPlatform } from './ads';
 import { sfAds } from './adsStore';
 import { sfLevelBalls } from './levelBalls';
+import { adsAdminRoutes } from './adsAdmin';
 import { sfVersion } from './versionStore';
 import { issueToken, requireSfPlayer, SfRequest } from './auth';
 import { countryOfLocale, countryOfRequest } from './country';
@@ -36,6 +37,7 @@ import { dropOldLogs, sfLog } from './store';
  * GET, POST /account/delete                   the same from a web page, with the username and password (Google Play asks for one)
  * GET  /config/ads/ios|android                → the ads' ids and numbers (ads.ts); no token, it says nothing about anyone
  * GET  /config/version/ios|android            → { enabled, latest, min, url, latestCode } for the Update card (version.ts); no token
+ * GET  /admin/ads, POST /admin/ads           the owner's page for the ads between levels (adsAdmin.ts): scenario, first level, how often
  * GET  /config/levels                         → { mechanism, retryBonus, balls[1000] } who decides a level's balls (levelBalls.ts); no token
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
  * PATCH /me            { name?, avatar? }     → { player }
@@ -126,6 +128,8 @@ export function createSmashFestivalRouter(): Router {
 
   // The owner's page (levelReport.ts): where the players get stuck.
   levelReportRoutes(r, limit(900_000, 100));
+  // The owner's page for the ads between levels (adsAdmin.ts).
+  adsAdminRoutes(r, limit(900_000, 100));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 

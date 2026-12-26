@@ -35,7 +35,7 @@ export function passGood(pass: string | undefined, key: string, now = Date.now()
   return !!m && Number(m[1]) > now && safeEqual(m[2], sign(Number(m[1]), key));
 }
 
-const cookieOf = (req: Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.get('cookie') ?? '')?.[1];
+export const cookieOf = (req: Request) => new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(req.get('cookie') ?? '')?.[1];
 
 const ms = (v: unknown): number => (v instanceof Timestamp ? v.toMillis() : 0);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -80,12 +80,12 @@ async function read(days: number) {
 
 // ---------------------------------------------------------------- the page
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 const pct = (v: number | null) => (v === null ? '–' : `%${Math.round(v * 100)}`);
 const one = (v: number | null) => (v === null ? '–' : v.toFixed(1).replace('.', ','));
 const time = (s: number | null) => (s === null ? '–' : s < 90 ? `${Math.round(s)} sn` : `${one(s / 60)} dk`);
 
-const wrap = (body: string) => `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+export const wrap = (body: string) => `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Smash Festival - Bölümler</title>
 <style>
 :root{--bg:#f4f6fb;--card:#fff;--ink:#17233f;--dim:#5c6885;--line:#dfe5f1;--blue:#1f5fd6;--red:#c62f3b;--redbg:#fdecee}
@@ -100,7 +100,7 @@ nav a[aria-current]{background:var(--blue);border-color:var(--blue);color:#fff;f
 .wide{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:9px 12px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}
 th{color:var(--dim);font-weight:600;font-size:13px;border-top:0}th:first-child,td:first-child{text-align:left;font-weight:600}.hot{color:var(--red);background:var(--redbg);font-weight:600}
-form{max-width:400px}input,button{width:100%;padding:12px;border-radius:9px;font-size:16px}input{border:1px solid var(--line);background:var(--card);color:var(--ink)}
+form{max-width:400px}label{display:block;margin-top:12px;color:var(--dim);font-size:14px}input,select,button{width:100%;padding:12px;border-radius:9px;font-size:16px}input,select{border:1px solid var(--line);background:var(--card);color:var(--ink);margin-top:4px}
 button{margin-top:12px;border:0;background:var(--blue);color:#fff;font-weight:600}.err{color:var(--red)}
 </style></head><body><main>${body}</main></body></html>`;
 
@@ -131,6 +131,7 @@ export function levelPage(report: LevelReport, days: number, at: number, cut = f
 ${cut ? `<p class="err">Çok kayıt var: yalnız en yeni ${MOST} tanesi sayıldı.</p>` : ''}
 <h2>En çok bırakılan bölümler</h2><p>Bu bölüme gelip geçmeden 2 gündür oyunu açmayan yeni oyuncular.</p>${table(mostLeft(report), 'Henüz 2 gündür dönmeyen yeni oyuncu yok.')}
 <h2>En zor bölümler</h2><p>Denemelerin en azı kazanılan bölümler (en az ${ENOUGH} oyuncu denemiş).</p>${table(hardest(report), 'Henüz yeterli kayıt yok.')}
+<p><a href="ads">Bölüm arası reklam ayarları</a></p>
 <h2>Bütün bölümler</h2><p>Gelen, geçen ve bırakan yalnız bu süredeki yeni oyuncuları, diğer sütunlar herkesin bölüm sonuçlarını sayar. Yarıda çıkma 1.10 sürümünden itibaren gelir.</p>${table(report.rows, 'Henüz kayıt yok.')}`);
 }
 

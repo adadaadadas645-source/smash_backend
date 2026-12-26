@@ -33,8 +33,9 @@ test('level balls: the collection as a list of 1000, by document id', () => {
 
 test('level balls: the first values are what a player gets today before the measure', () => {
   assert.equal(LEVEL_BALLS_SEED.length, LEVEL_BALLS_COUNT);
-  assert.deepEqual(LEVEL_BALLS_SEED.slice(0, 10).map((r) => r[2]), [9, 9, 9, 11, 12, 14, 8, 12, 12, 15]);
-  assert.ok(LEVEL_BALLS_SEED.slice(10, 15).every((r) => r[2] === Math.min(r[0], 16)));
+  assert.deepEqual(LEVEL_BALLS_SEED.slice(0, 10).map((r) => r[2]), [11, 11, 11, 13, 14, 16, 8, 12, 12, 15]);
+  assert.ok(LEVEL_BALLS_SEED.slice(10, 14).every((r) => r[2] === Math.min(r[0], 16)));
+  assert.equal(LEVEL_BALLS_SEED[14][2], 20);
   assert.ok(LEVEL_BALLS_SEED.slice(15).every((r) => r[2] === r[0] && ballsOf(r[2]) === r[2]));
 });
 

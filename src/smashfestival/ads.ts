@@ -27,7 +27,16 @@ const schema = z.object({
   /** For a test: an ad after every try, whatever the seconds. */
   interOnEveryTry: z.boolean().default(false),
   /** No ad between levels before this one. */
-  interFromLevel: z.number().int().min(1).max(100_000).default(10),
+  interFromLevel: z.number().int().min(1).max(100_000).default(20),
+  /** When an ad between levels may come (games from 1.10 on; older ones go by the three fields above): after a level
+   *  won, after one lost, after one left in the middle; at most one every `interEvery` of those moments; none in the first
+   *  `interGraceSeconds` of a launch. `interScenario` only names the choice (adsSchedule.ts). */
+  interOnWin: z.boolean().default(true),
+  interOnLose: z.boolean().default(true),
+  interOnQuit: z.boolean().default(true),
+  interEvery: z.number().int().min(1).max(20).default(1),
+  interGraceSeconds: z.number().int().min(0).max(3600).default(0),
+  interScenario: z.string().trim().max(40).default('standart'),
   /** Out of balls: a video for this many more. */
   continueVideo: z.boolean().default(true),
   continueBalls: z.number().int().min(1).max(10).default(3),

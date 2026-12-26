@@ -23,3 +23,9 @@ export async function sfAds(platform: SfAdsPlatform): Promise<SfAds & SfOffers> 
     return c?.value ?? { ...adsOf(platform, undefined), ...offersOf(undefined) };
   }
 }
+
+/** After the owner changed the settings (adsAdmin.ts): the next launch reads them anew. */
+export function forgetSfAds(): void {
+  delete cached.ios;
+  delete cached.android;
+}

@@ -1,12 +1,12 @@
 /**
  * The balls each of levels 1..1000 starts with in smash_festival_level_balls when that collection is first made
  * (levelBalls.ts): [the level file's own moveCount, its pieces, the balls written in]. The balls written in are what a
- * player gets today before the game's measure of them: levels 1-10 their own table (FirstBalls, with the three gift
- * balls of levels 1-6), levels 11-15 at most 16, every other level its file's own. Made from the game's
+ * player gets today before the game's measure of them: levels 1-10 their own table (FirstBalls, with the five gift
+ * balls of levels 1-6), level 15 its 16 and four more, levels 11-15 at most 16, every other level its file's own. Made from the game's
  * Resources/Levels/Level{n}.json on Dec 26 2026; only read once, when the collection is empty.
  */
 export const LEVEL_BALLS_SEED: ReadonlyArray<readonly [number, number, number]> = [
-  [9,18,9], [9,21,9], [9,22,9], [11,30,11], [12,36,12], [14,44,14], [11,34,8], [15,52,12], [15,52,12], [18,68,15], [20,96,16], [20,68,16], [20,70,16], [20,38,16], [20,94,16], [20,91,20], [20,71,20], [23,96,23], [21,104,21], [20,42,20],
+  [9,18,11], [9,21,11], [9,22,11], [11,30,13], [12,36,14], [14,44,16], [11,34,8], [15,52,12], [15,52,12], [18,68,15], [20,96,16], [20,68,16], [20,70,16], [20,38,16], [20,94,20], [20,91,20], [20,71,20], [23,96,23], [21,104,21], [20,42,20],
   [20,21,20], [20,51,20], [20,124,20], [20,94,20], [20,40,20], [18,98,18], [22,138,22], [20,124,20], [19,142,19], [21,68,21], [23,82,23], [25,126,25], [21,98,21], [20,94,20], [20,74,20], [23,241,23], [21,96,21], [20,88,20], [25,160,25], [20,73,20],
   [24,76,24], [20,89,20], [21,160,21], [24,48,24], [25,138,25], [21,132,21], [23,89,23], [20,96,20], [22,161,22], [25,65,25], [20,96,20], [20,42,20], [24,98,24], [22,68,22], [24,101,24], [19,163,19], [24,169,24], [20,80,20], [21,124,21], [20,18,20],
   [24,95,24], [22,57,22], [24,113,24], [20,54,20], [19,94,19], [21,142,21], [20,70,20], [20,59,20], [26,174,26], [24,132,24], [22,98,22], [24,106,24], [22,188,22], [25,102,25], [25,70,25], [20,88,20], [27,112,27], [23,108,23], [23,160,23], [26,72,26],
