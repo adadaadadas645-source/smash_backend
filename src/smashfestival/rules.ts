@@ -68,17 +68,20 @@ export function allowedPassed(before: number, beforeAt: number, claimed: number,
 export type Prize = { coins: number; rockets: number; lifeMinutes: number; cup?: boolean };
 const prize = (coins: number, rockets: number, lifeMinutes: number, cup = false): Prize => ({ coins, rockets, lifeMinutes, ...(cup ? { cup } : {}) });
 
-const PRIZES: Record<Kind | 'duck', [Prize, Prize, Prize, Prize]> = {
+export type PrizeTable = Record<Kind | 'duck', [Prize, Prize, Prize, Prize]>;
+
+/** The game's own; the owner's (economy.ts, smash_festival_config/economy) are given to prizeOf in their place. */
+export const PRIZES: PrizeTable = {
   month: [prize(300, 2, 60, true), prize(200, 1, 30, true), prize(150, 1, 15, true), prize(0, 0, 0)],
   week: [prize(100, 1, 30), prize(75, 1, 15), prize(50, 0, 15), prize(0, 0, 0)],
   duck: [prize(2000, 0, 0), prize(1000, 0, 0), prize(500, 0, 0), prize(100, 0, 0)],
 };
 
 /** The week's and the month's first three have one; the Duck Race's first ten (the 4th to the 10th alike), the same for everyone. */
-export function prizeOf(kind: Kind | 'duck', place: number): Prize | null {
+export function prizeOf(kind: Kind | 'duck', place: number, table: PrizeTable = PRIZES): Prize | null {
   // The week and the month: only the first three. The Duck Race: the first ten, from the 4th on the same.
-  if (kind !== 'duck') return place < 1 || place > 3 ? null : PRIZES[kind][place - 1];
-  return place < 1 || place > 10 ? null : PRIZES[kind][Math.min(place, 4) - 1];
+  if (kind !== 'duck') return place < 1 || place > 3 ? null : table[kind][place - 1];
+  return place < 1 || place > 10 ? null : table[kind][Math.min(place, 4) - 1];
 }
 
 // ── The Duck Race ──────────────────────────────────────────────────────────

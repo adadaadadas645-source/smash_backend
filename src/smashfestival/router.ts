@@ -12,6 +12,7 @@ import { sfLevelBalls } from './levelBalls';
 import { adsAdminRoutes } from './adsAdmin';
 import { pushAdminRoutes } from './pushAdmin';
 import { levelPatchRoutes } from './levelPatchAdmin';
+import { economyRoutes } from './economyAdmin';
 import { saveSfPushToken } from './push';
 import { pushTokenSchema } from './pushRules';
 import { sfVersion } from './versionStore';
@@ -44,6 +45,7 @@ import { dropOldLogs, sfLog } from './store';
  * GET  /admin/ads, POST /admin/ads           the owner's page for the ads between levels (adsAdmin.ts): scenario, first level, how often
  * GET  /admin/push, POST /admin/push         the owner's page for pushes (pushAdmin.ts): one player, up to 100, or everyone
  * POST /me/push { token, env }               the phone's push token (iPhone APNs sandbox|production, Android fcm)
+ * GET  /config/economy                       → lives, cuts, "Continue?", shop contents, deals, chests, prizes (economyAdmin.ts); no token
  * GET  /config/level-patches?label=…         → the owner's level changes, order and switch (levelPatchAdmin.ts); no token
  * GET  /config/levels                         → { mechanism, retryBonus, balls[1000] } who decides a level's balls (levelBalls.ts); no token
  * GET  /me                                    → { player, prizes: [ { kind, period, place, scope, prize } ] }
@@ -141,6 +143,8 @@ export function createSmashFestivalRouter(): Router {
   pushAdminRoutes(r, limit(900_000, 100));
   // The owner's changes to the levels, and the game's asks for them (levelPatchAdmin.ts).
   levelPatchRoutes(r, limit(900_000, 600));
+  // The economy (economyAdmin.ts): lives, cuts, "Continue?", shop contents, deals, chests, prizes.
+  economyRoutes(r, limit(900_000, 200));
 
   r.use(requireSfPlayer, limit(60_000, 120, true));
 

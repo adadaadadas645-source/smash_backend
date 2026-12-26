@@ -9,6 +9,7 @@ import {
   Prize, prizeOf, raceOf, raceOfId, RACERS, Racer, raceRows, SUSPECT_MARGIN,
 } from './rules';
 import { sf, sfLog } from './store';
+import { sfPrizeTable } from './economy';
 
 type Ts = FirebaseFirestore.Timestamp;
 export type Scope = 'world' | 'country';
@@ -372,7 +373,7 @@ export const service = {
     }
     const scope: Scope = country > 0 && country < world ? 'country' : 'world';
     const place = scope === 'country' ? country : world;
-    const prize = prizeOf(kind, place);
+    const prize = prizeOf(kind, place, await sfPrizeTable());
     return prize ? { kind, period, place, scope, points: r.points, prize } : null;
   },
 
@@ -434,7 +435,7 @@ export const service = {
     const race = raceOfId(Number(id));
     const rows = await this.group(race, entry.get('group'), p.playerId, race.endsAt);
     const place = rows.find((r) => r.me)?.rank ?? 0;
-    return { race: id, place, points: entry.get('points') as number, prize: prizeOf('duck', place), rows };
+    return { race: id, place, points: entry.get('points') as number, prize: prizeOf('duck', place, await sfPrizeTable()), rows };
   },
 
   /** The result of that race seen, its prize (if any) taken: once. */

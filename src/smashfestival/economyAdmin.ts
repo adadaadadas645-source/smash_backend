@@ -1,0 +1,106 @@
+import { json, Request, Response, Router } from 'express';
+import type { RequestHandler } from 'express';
+import { z } from 'zod';
+import { config } from '../config';
+import { requireAdmin } from '../middleware/auth';
+import { AppError, asyncRoute } from '../middleware/errorHandler';
+import { economyHistory, economyRollback, setEconomy, sfEconomy, sfEconomyInput } from './economy';
+import { ECONOMY_DEFAULT, economyInput } from './economyRules';
+import { cookieOf, passGood, wrap } from './levelReport';
+
+/**
+ * The economy from outside the game (economyRules.ts).
+ *   GET  /config/economy            the whole of it, for the game (no key)
+ *   GET  /admin/economy             the page (cookie of /admin/levels), or { economy, input, defaults, history } with x-admin-key
+ *   POST /admin/economy             { input, note } the owner's values become these (left out: the game's own)
+ *   POST /admin/economy/rollback    { id } back to what it was before that change
+ */
+export function economyRoutes(r: Router, slow: RequestHandler): void {
+  r.get('/config/economy', asyncRoute(async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, ...(await sfEconomy()) });
+  }));
+
+  const allowed = (req: Request) => !!config.adminApiKey && (passGood(cookieOf(req), config.adminApiKey) || !!req.get('x-admin-key'));
+  const viaKey = (req: Request, res: Response, next: () => void) => (req.get('x-admin-key') ? requireAdmin(req, res, next) : next());
+  const guard = (req: Request) => {
+    if (!config.adminApiKey) throw new AppError(404, 'not_found');
+    if (!allowed(req)) throw new AppError(401, 'invalid_admin_key');
+  };
+  const state = async () => ({ economy: await sfEconomy(), input: await sfEconomyInput(), defaults: ECONOMY_DEFAULT, history: await economyHistory() });
+
+  r.get('/admin/economy', slow, viaKey, asyncRoute(async (req, res) => {
+    if (!config.adminApiKey) throw new AppError(404, 'not_found');
+    if (!allowed(req)) { res.redirect(303, 'levels'); return; }
+    res.set('Cache-Control', 'no-store');
+    if (req.get('x-admin-key') || req.query.json === '1') res.json({ success: true, ...(await state()) });
+    else res.type('html').send(page());
+  }));
+
+  r.post('/admin/economy', slow, viaKey, json({ limit: '64kb' }), asyncRoute(async (req, res) => {
+    guard(req);
+    const b = z.object({ input: economyInput, note: z.string().trim().max(300).default('') }).safeParse(req.body);
+    if (!b.success) throw new AppError(400, 'bad_request', b.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    await setEconomy(b.data.input, b.data.note);
+    res.set('Cache-Control', 'no-store').json({ success: true, ...(await state()) });
+  }));
+
+  r.post('/admin/economy/rollback', slow, viaKey, json({ limit: '4kb' }), asyncRoute(async (req, res) => {
+    guard(req);
+    const id = z.object({ id: z.string().min(1).max(64) }).safeParse(req.body);
+    if (!id.success) throw new AppError(400, 'bad_request', 'id');
+    try { await economyRollback(id.data.id); } catch { throw new AppError(404, 'not_found', 'geçmişte böyle bir kayıt yok'); }
+    res.set('Cache-Control', 'no-store').json({ success: true, ...(await state()) });
+  }));
+}
+
+function page(): string {
+  return wrap(`<h1>Oyun ekonomisi</h1>
+<p>Smash Festival. Boş bırakılan ya da oyundakiyle aynı olan her değer oyundaki gibi kalır. Değişiklik telefona açılışta ve oyuna dönünce gider; 1.11 ve sonrası sürümlerde. Sıralama ve ördek yarışı ödülleri sunucudan verildiği için eski sürümlerde de geçer.</p>
+<nav><a href="levels">Takılma raporu</a><a href="level-patches">Bölümler</a><a href="ads">Reklam</a><a href="push">Bildirim</a></nav>
+<div id="msg"></div><div id="form">Yükleniyor…</div>
+<h2>Geçmiş</h2><div id="hist"></div>
+<style>.grid input{width:90px;padding:6px;margin:0;font-size:14px}.grid td,.grid th{padding:4px 6px}.mod{outline:2px solid var(--blue)}fieldset{border:1px solid var(--line);border-radius:12px;margin:16px 0;padding:8px 14px;background:var(--card)}legend{font-weight:600}</style>
+<script>
+const $=id=>document.getElementById(id);let D,E,I;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const NAMES={pack_starter:'Starter Pack',pack_power:'Power Pack',pack_small:'Small Bundle',pack_medium:'Medium Bundle',pack_large:'Large Bundle',coins_1000:'1000 altın',coins_5000:'5000 altın',coins_10000:'10000 altın',coins_25000:'25000 altın',coins_50000:'50000 altın',coins_100000:'100000 altın',pack_comeback:'Comeback Offer (Continue)',offer_coins:'Coin Offer (Continue)',offer_wand:'Magic Offer (Continue)',offer_giant:'Giant Offer (Continue)',offer_unlimited:'Unlimited Offer (Continue)',offer_power:'Power Pack (Continue)'};
+const F=['coins','lifeMinutes','balls','rocket','wand','giant','unlimited'],FH=['Altın','Sınırsız can (dk)','Top','Roket','Değnek','Dev top','Sınırsız güç'];
+const inp=(id,v,d,step)=>'<input id="'+id+'" value="'+v+'" data-d="'+d+'" '+(step?'step="'+step+'"':'')+' inputmode="decimal" oninput="this.classList.toggle(\\'mod\\',this.value!=this.dataset.d)" class="'+(v!=d?'mod':'')+'">';
+const lab=(t,h)=>'<label>'+t+h+'</label>';
+async function call(p,m,b){const r=await fetch('economy'+p,{method:m,headers:{'content-type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok||!j.success)throw new Error(j.message||('hata '+r.status));return j}
+function say(h,bad){$('msg').innerHTML='<p class="'+(bad?'err':'')+'"><b>'+h+'</b></p>';scrollTo(0,0)}
+function own(list,key,id){return (I[list]&&I[list][id])||{}}
+function render(){
+ const o=I,pb=E.packBonus;
+ let h='<fieldset><legend>Can</legend><div class="grid"><table><tr><td>En fazla can</td><td>'+inp('l_max',E.lives.max,D.lives.max)+'</td></tr><tr><td>Bir can kaç dakikada dolsun</td><td>'+inp('l_min',E.lives.minutes,D.lives.minutes)+'</td></tr></table></div></fieldset>';
+ h+='<fieldset><legend>Para ve güç kesintisi (top ölçüsü)</legend><div class="grid"><table><tr><td>Güçlerden en fazla (%)</td><td>'+inp('c_pow',Math.round(E.cut.maxPower*100),Math.round(D.cut.maxPower*100))+'</td></tr><tr><td>Altından en fazla (%)</td><td>'+inp('c_coin',Math.round(E.cut.maxCoin*100),Math.round(D.cut.maxCoin*100))+'</td></tr><tr><td>Toplam en fazla (%)</td><td>'+inp('c_max',Math.round(E.cut.max*100),Math.round(D.cut.max*100))+'</td></tr><tr><td>Satın alanlara bunun yüzde kaçı</td><td>'+inp('c_buy',Math.round(E.cut.buyer*100),Math.round(D.cut.buyer*100))+'</td></tr></table></div></fieldset>';
+ h+='<fieldset><legend>Continue? (toplar bitince)</legend><div class="grid"><table><tr><td>Altınla kaç top</td><td>'+inp('k_balls',E.continue.coinBalls,D.continue.coinBalls)+'</td></tr><tr><td>İlk devam fiyatı (altın)</td><td>'+inp('k_cost',E.continue.coinCost,D.continue.coinCost)+'</td></tr><tr><td>Sonraki devamlar (altın)</td><td>'+inp('k_again',E.continue.coinCostAgain,D.continue.coinCostAgain)+'</td></tr><tr><td>Reklam izleyip devam</td><td><select id="k_video" style="width:auto;padding:6px"><option value="0"'+(E.continue.video?'':' selected')+'>Kapalı (sadece altın)</option><option value="1"'+(E.continue.video?' selected':'')+'>Açık</option></select></td></tr><tr><td>Reklamla kaç top (0: kalan parçaya göre 3 ya da 5)</td><td>'+inp('k_vballs',E.continue.videoBalls,D.continue.videoBalls)+'</td></tr></table><p>Reklam her denemede bir kez sunulur.</p></div></fieldset>';
+ h+='<fieldset><legend>Mağaza paketleri</legend><label>Bütün paketlere % fazla altın (kampanya)'+inp('p_bonus',pb,0)+'</label><p>Aşağıdakiler bonussuz değerler; fiyat mağazadan değişir.</p><div class="wide grid"><table><tr><th>Paket</th>'+FH.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+D.packs.map(p=>{const m=own('packs',0,p.id);return '<tr><td>'+esc(NAMES[p.id]||p.id)+'</td>'+F.map(f=>'<td>'+inp('pk_'+p.id+'_'+f,m[f]??p[f],p[f])+'</td>').join('')+'</tr>'}).join('')+'</table></div></fieldset>';
+ h+='<fieldset><legend>Ana sayfa kampanyaları (Starter Pack fiyatına)</legend><div class="wide grid"><table><tr><th>Kampanya</th>'+FH.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+D.deals.map(p=>{const m=own('deals',0,p.key);return '<tr><td>'+esc(p.key)+'</td>'+F.map(f=>'<td>'+inp('dl_'+p.key+'_'+f,m[f]??p[f],p[f])+'</td>').join('')+'</tr>'}).join('')+'</table></div></fieldset>';
+ h+='<fieldset><legend>Balon sandıkları (35 sandığın altını)</legend><div class="grid">'+E.balloon.map((v,i)=>'<span style="display:inline-block;margin:3px">'+(i+1)+'. '+inp('b_'+i,v,D.balloon[i])+'</span>').join('')+'</div><p>Roketli sandıklar altın vermez (oyundaki gibi).</p></fieldset>';
+ h+='<fieldset><legend>Ördek yarışı ödülleri (altın)</legend><div class="grid"><table><tr><th>1.</th><th>2.</th><th>3.</th><th>4.-10. her biri</th></tr><tr>'+E.duck.map((v,i)=>'<td>'+inp('d_'+i,v,D.duck[i])+'</td>').join('')+'</tr></table></div></fieldset>';
+ for(const [k,t] of [['week','Haftalık sıralama'],['month','Aylık sıralama (kupa)']])h+='<fieldset><legend>'+t+' ödülleri</legend><div class="grid"><table><tr><th></th><th>Altın</th><th>Roket</th><th>Sınırsız can (dk)</th></tr>'+[0,1,2].map(i=>'<tr><td>'+(i+1)+'.</td>'+['coins','rockets','lifeMinutes'].map(f=>'<td>'+inp(k+'_'+i+'_'+f,E[k][i][f],D[k][i][f])+'</td>').join('')+'</tr>').join('')+'</table></div></fieldset>';
+ h+='<form onsubmit="return false"><label>Not<input id="note" maxlength="300" placeholder="neden"></label><button type="button" onclick="save()">Kaydet</button><button type="button" style="background:var(--red)" onclick="reset()">Hepsini oyundaki haline döndür</button></form>';
+ $('form').innerHTML=h;
+ $('hist').innerHTML=HIST.length?'<div class="wide"><table><tr><th>Ne zaman</th><th>Not</th><th>Değişen</th><th></th></tr>'+HIST.map(x=>'<tr><td>'+new Date(x.at).toLocaleString('tr-TR')+'</td><td>'+esc(x.note||'')+'</td><td>'+esc(Object.keys(x.after||{}).join(', ')||'hepsi oyundaki')+'</td><td><a href="#" onclick="undo(\\''+x.id+'\\');return false">bundan önceki haline dön</a></td></tr>').join('')+'</table></div>':'<p>Henüz değişiklik yok.</p>'}
+const n=id=>{const v=Number($(id).value);if(!Number.isFinite(v))throw new Error('Sayı değil: '+id);return v};
+function build(){const i={};const diff=(a,b)=>Object.keys(a).some(k=>a[k]!==b[k]);
+ const lives={max:n('l_max'),minutes:n('l_min')};if(diff(lives,D.lives))i.lives=lives;
+ const cut={maxPower:n('c_pow')/100,maxCoin:n('c_coin')/100,max:n('c_max')/100,buyer:n('c_buy')/100};if(diff(cut,D.cut))i.cut=cut;
+ const k={coinBalls:n('k_balls'),coinCost:n('k_cost'),coinCostAgain:n('k_again'),video:$('k_video').value==='1',videoBalls:n('k_vballs')};if(diff(k,D.continue))i.continue=k;
+ if(n('p_bonus'))i.packBonus=n('p_bonus');
+ for(const [list,key,pre] of [['packs','id','pk_'],['deals','key','dl_']]){const o={};for(const p of D[list]){const m={};for(const f of F){const v=n(pre+p[key]+'_'+f);if(v!==p[f])m[f]=v}if(Object.keys(m).length)o[p[key]]=m}if(Object.keys(o).length)i[list]=o}
+ const b=D.balloon.map((_,x)=>n('b_'+x));if(b.some((v,x)=>v!==D.balloon[x]))i.balloon=b;
+ const d=D.duck.map((_,x)=>n('d_'+x));if(d.some((v,x)=>v!==D.duck[x]))i.duck=d;
+ for(const kk of ['week','month']){const a=[0,1,2].map(x=>({coins:n(kk+'_'+x+'_coins'),rockets:n(kk+'_'+x+'_rockets'),lifeMinutes:n(kk+'_'+x+'_lifeMinutes')}));if(a.some((p,x)=>diff(p,{coins:D[kk][x].coins,rockets:D[kk][x].rockets,lifeMinutes:D[kk][x].lifeMinutes})))i[kk]=a}
+ return i}
+let HIST=[];
+function use(j){D=j.defaults;E=j.economy;I=j.input;HIST=j.history;render()}
+async function load(){try{use(await call('?json=1','GET'))}catch(e){say(esc(e.message),true)}}
+async function save(){try{const input=build();const j=await call('','POST',{input,note:$('note').value});use(j);say('Kaydedildi. Değişen: '+(Object.keys(input).join(', ')||'yok, hepsi oyundaki gibi'))}catch(e){say(esc(e.message),true)}}
+async function reset(){if(!confirm('Hepsi oyundaki haline dönsün mü?'))return;try{use(await call('','POST',{input:{},note:'hepsi oyundaki haline'}));say('Hepsi oyundaki haline döndü.')}catch(e){say(esc(e.message),true)}}
+async function undo(id){if(!confirm('Bu değişiklikten önceki haline dönsün mü?'))return;try{use(await call('/rollback','POST',{id}));say('Geri alındı.')}catch(e){say(esc(e.message),true)}}
+load();
+</script>`);
+}
