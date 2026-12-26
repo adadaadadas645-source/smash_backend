@@ -44,3 +44,14 @@ test('economy: the pieces, as the game has them unless set', () => {
   assert.equal(e.jarBreak, 20);
   assert.equal(economyInput.safeParse({ pieces: { types: { 99: { mass: 1 } } } }).success, false);
 });
+
+test('economy: the balls\' measure, as the game has it unless set', () => {
+  const d = economyOf({}).balls;
+  assert.equal(d.giftBalls, 5);
+  assert.deepEqual(d.extra, [{ level: 15, balls: 4 }]);
+  const e = economyOf(economyInput.parse({ balls: { giftBalls: 3, extra: [{ level: 15, balls: 2 }, { level: 40, balls: 1 }] } })).balls;
+  assert.equal(e.giftBalls, 3);
+  assert.equal(e.maxFactor, 1.15);
+  assert.equal(e.extra.length, 2);
+  assert.equal(economyInput.safeParse({ balls: { minFactor: 0.9, maxFactor: 0.8 } }).success, false);
+});

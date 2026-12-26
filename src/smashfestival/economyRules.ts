@@ -21,6 +21,55 @@ import { PRIZES, type Prize, type PrizeTable } from './rules';
  *   music            the game's music: music_game (as always), music_game2 or music_game3 (a phone without that file plays
  *                    music_game)
  */
+/**
+ * balls: every setting of the measure that deals a level's balls (the game's BSGameManager.DealBalls, BSBackend.Learn,
+ * BSLevelBalls.Bonus), as in 1.10:
+ *   minFactor, maxFactor    the player's factor stays between these (0.6, 1.15)
+ *   targetSpare             a win with this share of the balls left over is "just right" (0.08)
+ *   learnWin, learnLose     how far the factor moves toward what a level showed, after a win / a loss (0.6, 0.5)
+ *   loseExtra               a loss asks for this much more on top of the share of pieces left (0.1)
+ *   aimLearn                a loss teaches only when at least this share of the shots met the table (0.6)
+ *   powerBalls              a power used counts as this many balls needed (2)
+ *   minBalls                never fewer balls than this (5); capToFile: never more than the level's file has, gifts aside
+ *   firstBalls, firstFloor  levels 1-10's own numbers and the most the measure takes from them (0.85 = 15%)
+ *   firstLostBalls          levels 1-10 lost twice: this many more (3)
+ *   giftLevels, giftBalls   the first N levels give this many more to everyone (6, 5); extra: [{level, balls}] the same for one level
+ *   earlyLevels, earlyBalls up to level N a level's own balls count as at most M before the measure (15, 16)
+ *   lost2Factor, lost3Factor a level lost twice / three times deals at least this factor (1, 1.1)
+ *   powerCutPer, powerCutFree   the cut for powers held: this much each past the first N (0.03, 2)
+ *   coinCutBase, coinCutPer1000 the cut for coins past a "Continue?"'s price: this, and this much more each 1000 (0.03, 0.02)
+ *   bonusFrom, bonusPer, bonusMax   a retry's balls: from N pieces left, one each M, at most K (8, 4, 6)
+ *   aimFull, aimHalf        ... all of it when this share of the shots met the table, half of it from this share, else none (0.8, 0.6)
+ */
+export interface BallsSettings {
+  minFactor: number; maxFactor: number; targetSpare: number; learnWin: number; learnLose: number; loseExtra: number; aimLearn: number;
+  powerBalls: number; minBalls: number; capToFile: boolean; firstBalls: number[]; firstFloor: number; firstLostBalls: number;
+  giftLevels: number; giftBalls: number; earlyLevels: number; earlyBalls: number; extra: { level: number; balls: number }[];
+  lost2Factor: number; lost3Factor: number; powerCutPer: number; powerCutFree: number; coinCutBase: number; coinCutPer1000: number;
+  bonusFrom: number; bonusPer: number; bonusMax: number; aimFull: number; aimHalf: number;
+}
+export const BALLS_DEFAULT: BallsSettings = {
+  minFactor: 0.6, maxFactor: 1.15, targetSpare: 0.08, learnWin: 0.6, learnLose: 0.5, loseExtra: 0.1, aimLearn: 0.6,
+  powerBalls: 2, minBalls: 5, capToFile: true, firstBalls: [6, 6, 6, 8, 9, 11, 8, 12, 12, 15], firstFloor: 0.85, firstLostBalls: 3,
+  giftLevels: 6, giftBalls: 5, earlyLevels: 15, earlyBalls: 16, extra: [{ level: 15, balls: 4 }],
+  lost2Factor: 1, lost3Factor: 1.1, powerCutPer: 0.03, powerCutFree: 2, coinCutBase: 0.03, coinCutPer1000: 0.02,
+  bonusFrom: 8, bonusPer: 4, bonusMax: 6, aimFull: 0.8, aimHalf: 0.6,
+};
+const share = z.number().min(0).max(1);
+const ballsInput = z.object({
+  minFactor: z.number().min(0.2).max(1), maxFactor: z.number().min(0.5).max(3), targetSpare: z.number().min(0).max(0.5),
+  learnWin: share, learnLose: share, loseExtra: z.number().min(0).max(1), aimLearn: share,
+  powerBalls: z.number().int().min(0).max(10), minBalls: z.number().int().min(1).max(50), capToFile: z.boolean(),
+  firstBalls: z.array(z.number().int().min(1).max(100)).min(1).max(30), firstFloor: share, firstLostBalls: z.number().int().min(0).max(20),
+  giftLevels: z.number().int().min(0).max(100), giftBalls: z.number().int().min(0).max(30),
+  earlyLevels: z.number().int().min(0).max(100), earlyBalls: z.number().int().min(1).max(100),
+  extra: z.array(z.object({ level: z.number().int().min(1).max(100_000), balls: z.number().int().min(0).max(50) })).max(200),
+  lost2Factor: z.number().min(0.2).max(3), lost3Factor: z.number().min(0.2).max(3),
+  powerCutPer: share, powerCutFree: z.number().int().min(0).max(50), coinCutBase: share, coinCutPer1000: share,
+  bonusFrom: z.number().int().min(0).max(200), bonusPer: z.number().int().min(1).max(50), bonusMax: z.number().int().min(0).max(50),
+  aimFull: share, aimHalf: share,
+}).partial().refine((b) => b.minFactor === undefined || b.maxFactor === undefined || b.minFactor <= b.maxFactor, 'minFactor > maxFactor');
+
 export const MUSICS = ['music_game', 'music_game2', 'music_game3'] as const;
 export const BALLOON_CHESTS = 35;
 export const BALLOON_COINS = [30, 35, 45, 55, 65, 75, 90, 100, 110, 125, 140, 155, 170, 190, 240, 260, 280, 300, 320, 340, 360, 380, 400, 420, 450, 470, 490, 510, 530, 550, 580, 610, 640, 680, 900];
@@ -67,6 +116,7 @@ export const economyInput = z.object({
   week: z.array(prize).length(3),
   month: z.array(prize).length(3),
   music: z.enum(MUSICS),
+  balls: ballsInput,
   pieces: z.object({
     sturdiness: z.number().min(0.5).max(3),
     notchStep: z.number().min(0).max(0.5),
@@ -91,6 +141,7 @@ export interface Economy {
   month: Prize[];
   pieces: { sturdiness: number; notchStep: number; jarBreak: number; types: PieceKind[] };
   music: (typeof MUSICS)[number];
+  balls: BallsSettings;
 }
 
 const ownContents = (p: (typeof SF_PRODUCTS)[number]): Contents => ({
@@ -112,6 +163,7 @@ export const ECONOMY_DEFAULT: Economy = {
   month: PRIZES.month.slice(0, 3).map(plainPrize),
   pieces: { sturdiness: 1.12, notchStep: 0.1, jarBreak: 20, types: PIECE_KINDS },
   music: 'music_game',
+  balls: BALLS_DEFAULT,
 };
 
 /** What is stored, read leniently: anything that does not parse is dropped field by field, its default stays. */
@@ -145,6 +197,7 @@ export function economyOf(input: EconomyInput): Economy {
     week: input.week ?? d.week,
     month: input.month ?? d.month,
     music: input.music ?? d.music,
+    balls: { ...d.balls, ...input.balls },
     pieces: {
       sturdiness: input.pieces?.sturdiness ?? d.pieces.sturdiness,
       notchStep: input.pieces?.notchStep ?? d.pieces.notchStep,
