@@ -26,7 +26,9 @@ export async function saveCoinEvents(playerId: string, events: CoinEvent[]): Pro
     const totalIn: Record<string, FieldValue> = {}, totalOut: Record<string, FieldValue> = {};
     for (const [day, d] of days) {
       const inc = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, FieldValue.increment(v)]));
-      tx.set(sf.coinDays().doc(day), { day, in: inc(d.in), out: inc(d.out), n: inc(d.n), ...(seenDays.has(day) ? {} : { players: FieldValue.increment(1) }) }, { merge: true });
+      // A map left empty is left out: with merge, an empty map would replace the totals already there.
+      const some = (k: string, o: Record<string, number>) => (Object.keys(o).length ? { [k]: inc(o) } : {});
+      tx.set(sf.coinDays().doc(day), { day, ...some('in', d.in), ...some('out', d.out), ...some('n', d.n), ...(seenDays.has(day) ? {} : { players: FieldValue.increment(1) }) }, { merge: true });
       for (const [k, v] of Object.entries(d.in)) totalIn[k] = FieldValue.increment(v);
       for (const [k, v] of Object.entries(d.out)) totalOut[k] = FieldValue.increment(v);
       seenDays.add(day);
@@ -35,7 +37,8 @@ export async function saveCoinEvents(playerId: string, events: CoinEvent[]): Pro
     const kept = [...((snap.get('events') as CoinEvent[] | undefined) ?? []), ...fresh.map((e) => ({ ...e, s: sourceKey(e.s) }))].slice(-KEEP);
     tx.set(ref, {
       playerId, seq: last.i, balance: last.b, level: last.l, lastAt: now, events: kept,
-      days: [...seenDays].sort().slice(-60), in: totalIn, out: totalOut,
+      days: [...seenDays].sort().slice(-60),
+      ...(Object.keys(totalIn).length ? { in: totalIn } : {}), ...(Object.keys(totalOut).length ? { out: totalOut } : {}),
     }, { merge: true });
     return { taken: fresh.length, seq: last.i };
   }).then((r) => {
