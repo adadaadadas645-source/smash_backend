@@ -7,6 +7,8 @@ test('economy: nothing set is the game as it is', () => {
   const e = economyOf({});
   assert.deepEqual(e, ECONOMY_DEFAULT);
   assert.deepEqual(e.lives, { max: 5, minutes: 30 });
+  assert.equal(e.music, 'music_game');
+  assert.equal(economyInput.safeParse({ music: 'x' }).success, false);
   assert.deepEqual(e.continue, { coinBalls: 5, coinCost: 900, coinCostAgain: 1900, video: false, videoBalls: 3 });
   assert.equal(e.packs.find((p) => p.id === 'pack_medium')?.coins, 10000);
   assert.equal(e.packs.some((p) => p.id === 'remove_ads'), false);

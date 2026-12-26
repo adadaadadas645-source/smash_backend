@@ -18,7 +18,10 @@ import { PRIZES, type Prize, type PrizeTable } from './rules';
  *   week, month      the lasting list's prizes for the first three
  *   pieces           how sturdy the pieces are against the ball (BSSmashObject): the overall factor, one step's worth, the blow
  *                    that breaks a jar, and per kind its steps (a big piece of it: notchesBig) and its weight (1 = as now)
+ *   music            the game's music: music_game (as always), music_game2 or music_game3 (a phone without that file plays
+ *                    music_game)
  */
+export const MUSICS = ['music_game', 'music_game2', 'music_game3'] as const;
 export const BALLOON_CHESTS = 35;
 export const BALLOON_COINS = [30, 35, 45, 55, 65, 75, 90, 100, 110, 125, 140, 155, 170, 190, 240, 260, 280, 300, 320, 340, 360, 380, 400, 420, 450, 470, 490, 510, 530, 550, 580, 610, 640, 680, 900];
 
@@ -63,6 +66,7 @@ export const economyInput = z.object({
   duck: z.array(count(1_000_000)).length(4),
   week: z.array(prize).length(3),
   month: z.array(prize).length(3),
+  music: z.enum(MUSICS),
   pieces: z.object({
     sturdiness: z.number().min(0.5).max(3),
     notchStep: z.number().min(0).max(0.5),
@@ -86,6 +90,7 @@ export interface Economy {
   week: Prize[];
   month: Prize[];
   pieces: { sturdiness: number; notchStep: number; jarBreak: number; types: PieceKind[] };
+  music: (typeof MUSICS)[number];
 }
 
 const ownContents = (p: (typeof SF_PRODUCTS)[number]): Contents => ({
@@ -106,6 +111,7 @@ export const ECONOMY_DEFAULT: Economy = {
   week: PRIZES.week.slice(0, 3).map(plainPrize),
   month: PRIZES.month.slice(0, 3).map(plainPrize),
   pieces: { sturdiness: 1.12, notchStep: 0.1, jarBreak: 20, types: PIECE_KINDS },
+  music: 'music_game',
 };
 
 /** What is stored, read leniently: anything that does not parse is dropped field by field, its default stays. */
@@ -138,6 +144,7 @@ export function economyOf(input: EconomyInput): Economy {
     duck: input.duck ?? d.duck,
     week: input.week ?? d.week,
     month: input.month ?? d.month,
+    music: input.music ?? d.music,
     pieces: {
       sturdiness: input.pieces?.sturdiness ?? d.pieces.sturdiness,
       notchStep: input.pieces?.notchStep ?? d.pieces.notchStep,
