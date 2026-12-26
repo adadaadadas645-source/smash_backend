@@ -6,7 +6,7 @@ import { requireAdmin } from '../middleware/auth';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
 import { economyHistory, economyRollback, setEconomy, sfEconomy, sfEconomyInput } from './economy';
 import { ECONOMY_DEFAULT, economyInput } from './economyRules';
-import { cookieOf, passGood, wrap } from './levelReport';
+import { cookieOf, PAGE_CSP, passGood, wrap } from './levelReport';
 
 /**
  * The economy from outside the game (economyRules.ts).
@@ -34,7 +34,7 @@ export function economyRoutes(r: Router, slow: RequestHandler): void {
     if (!allowed(req)) { res.redirect(303, 'levels'); return; }
     res.set('Cache-Control', 'no-store');
     if (req.get('x-admin-key') || req.query.json === '1') res.json({ success: true, ...(await state()) });
-    else res.type('html').send(page());
+    else res.set('Content-Security-Policy', PAGE_CSP).type('html').send(page());
   }));
 
   r.post('/admin/economy', slow, viaKey, json({ limit: '64kb' }), asyncRoute(async (req, res) => {

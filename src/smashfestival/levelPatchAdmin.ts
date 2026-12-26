@@ -5,7 +5,7 @@ import { config } from '../config';
 import { requireAdmin } from '../middleware/auth';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
 import { playerOfToken } from './auth';
-import { cookieOf, passGood, wrap } from './levelReport';
+import { cookieOf, PAGE_CSP, passGood, wrap } from './levelReport';
 import {
   filesOf, history, inspect, isTester, overview, putPatches, removePatches, rollback, setEnabled, setOrder, setTest, setTesters,
   sfLevelFiles, sfLevelManifest,
@@ -91,7 +91,7 @@ export function levelPatchRoutes(r: Router, slow: RequestHandler): void {
       return;
     }
     if (req.get('x-admin-key')) res.set('Cache-Control', 'no-store').json({ success: true, ...(await overview()) });
-    else res.status(200).set('Cache-Control', 'no-store').type('html').send(page());
+    else res.status(200).set('Cache-Control', 'no-store').set('Content-Security-Policy', PAGE_CSP).type('html').send(page());
   }));
 
   r.get('/admin/level-patches/help', ...admin, route(async () => ({

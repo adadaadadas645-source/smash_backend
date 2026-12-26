@@ -85,6 +85,9 @@ const pct = (v: number | null) => (v === null ? '–' : `%${Math.round(v * 100)}
 const one = (v: number | null) => (v === null ? '–' : v.toFixed(1).replace('.', ','));
 const time = (s: number | null) => (s === null ? '–' : s < 90 ? `${Math.round(s)} sn` : `${one(s / 60)} dk`);
 
+/** For the owner's pages that run their own script (bölümler, ekonomi): helmet's policy allows no inline script. */
+export const PAGE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+
 export const wrap = (body: string) => `<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Smash Festival - Bölümler</title>
 <style>
