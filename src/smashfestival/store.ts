@@ -24,6 +24,10 @@ import { errorInfo } from '../utils/safeLog';
  * smash_festival_config/version_{ios|android} the newest and the oldest allowed version in each store (version.ts)
  * smash_festival_config/levels               { mechanism, retryBonus }: who decides a level's balls (levelBalls.ts)
  * smash_festival_level_balls/{level 1..1000} { balls }: every player's balls at that level while mechanism is false
+ * smash_festival_level_patches/{file 1..1000}  the owner's changes to a level file: ops, spread, a whole file (levelPatches.ts)
+ * smash_festival_level_patch_history/{auto}    every change to those, to look back at and roll back
+ * smash_festival_config/level_patches          { version, testers }: bumped by every change; testers see test-only patches
+ * smash_festival_config/level_order            { map: { slot: file } }: which file a level number plays
  * smash_festival_logs                        what happened, kept LOG_RETENTION_DAYS
  *
  * SMASH_FESTIVAL_PREFIX is only for tests.
@@ -47,6 +51,8 @@ export const sf = {
   logs: at('logs'),
   levelResults: at('level_results'),
   levelBalls: at('level_balls'),
+  levelPatches: at('level_patches'),
+  levelPatchHistory: at('level_patch_history'),
 };
 
 const DAY = 86_400_000;

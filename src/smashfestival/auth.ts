@@ -62,3 +62,15 @@ export async function requireSfPlayer(req: Request, _res: Response, next: NextFu
     next(err);
   }
 }
+
+/** The player a token belongs to, without asking the database: for an answer that only differs for testers. */
+export function playerOfToken(req: Request): string | undefined {
+  const token = /^Bearer (.+)$/.exec(req.get('authorization') ?? '')?.[1];
+  if (!token) return undefined;
+  try {
+    const claims = jwt.verify(token, config.jwt.secret, { algorithms: ['HS256'], issuer: config.jwt.issuer, audience: AUDIENCE }) as jwt.JwtPayload;
+    return claims.sub;
+  } catch {
+    return undefined;
+  }
+}
