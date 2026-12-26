@@ -33,7 +33,8 @@ const NAMES: Record<string, string> = {
 };
 
 export function saleText(s: Sale, player: Record<string, unknown> | undefined) {
-  const test = s.environment && !/prod/i.test(s.environment);
+  // Only what the store calls a test (sandbox, license tester, Xcode) is one; unknown counts as real.
+  const test = !!s.environment && /sandbox|test|xcode/i.test(s.environment);
   const price = s.price != null && s.currency ? `${s.price.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${s.currency}` : s.listPrice ? `${s.listPrice} (oyundaki liste fiyatı)` : 'bilinmiyor';
   const who = String(player?.username ?? player?.name ?? s.playerId);
   const gave = Object.entries((s.contents ?? {}) as Record<string, unknown>)

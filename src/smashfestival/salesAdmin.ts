@@ -84,7 +84,7 @@ function page(): string {
 const $=id=>document.getElementById(id);let S=[],M=false;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 async function load(){try{const r=await fetch('sales?json=1&game='+$('game').value);const j=await r.json();if(!j.success)throw new Error(j.message);S=j.sales;M=j.mailReady;draw()}catch(e){$('msg').innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
-function draw(){const real=$('real').checked;const rows=S.filter(s=>!real||(s.status==='granted'&&/prod/i.test(s.environment||'production')));
+function draw(){const real=$('real').checked;const rows=S.filter(s=>!real||(s.status==='granted'&&!/sandbox|test|xcode/i.test(s.environment||'')));
  const by={};rows.forEach(s=>by[s.productId]=(by[s.productId]||0)+1);
  $('msg').innerHTML=M?'':'<p class="err">Mail ayarı yok: Render\\'da SMTP_USER ve SMTP_PASS (Gmail uygulama şifresi) girilince satış mailleri gelir.</p>';
  $('cards').innerHTML='<div><b>'+rows.length+'</b><span>Satış</span></div><div><b>'+rows.filter(s=>s.store==='Android').length+'</b><span>Android</span></div><div><b>'+rows.filter(s=>s.store==='iOS').length+'</b><span>iOS</span></div>'+Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>'<div><b>'+v+'</b><span>'+esc(k)+'</span></div>').join('');
