@@ -31,6 +31,7 @@ function page(count: { ios: number; android: number }, report: PushReport | null
 ${done}${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form method="post" action="push">
 <label>Kime<select name="to"><option value="players">Seçtiğim oyuncular (en fazla ${MAX_LIST})</option><option value="all">Herkes</option></select></label>
+<label>Hangi telefonlar<select name="platform"><option value="all">Hepsi (iPhone ve Android)</option><option value="android">Sadece Android</option><option value="ios">Sadece iPhone</option></select></label>
 <label>Oyuncular: id (p_…) ya da kullanıcı adı, virgülle ya da alt alta<textarea name="players" rows="4" style="width:100%;padding:12px;border-radius:9px;font-size:16px"></textarea></label>
 <label>Başlık<input name="title" maxlength="80" required placeholder="The Festival is waiting! 🎉"></label>
 <label>Mesaj<input name="body" maxlength="240" required placeholder="New levels are ready. Smash them!"></label>

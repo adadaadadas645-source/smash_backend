@@ -59,6 +59,8 @@ async function forget(playerId: string): Promise<void> {
 /** To one player, a list, or everyone. Never throws for one bad token: the report counts it. */
 export async function sendSfPush(req: PushSend): Promise<PushReport> {
   const found = req.to === 'all' ? { targets: await everyone(), notFound: [] as string[], asked: 0 } : await named(req.players ?? []);
+  if (req.platform === 'android') found.targets = found.targets.filter((t) => t.env === 'fcm');
+  if (req.platform === 'ios') found.targets = found.targets.filter((t) => t.env !== 'fcm');
   const report: PushReport = { asked: req.to === 'all' ? found.targets.length : found.asked, withToken: found.targets.length, sent: 0, failed: 0, removed: 0, notFound: found.notFound, dry: req.dry };
   if (req.dry || !found.targets.length) return report;
 

@@ -20,6 +20,8 @@ export const pushSendSchema = z.object({
     (v) => (typeof v === 'string' ? v.split(/[\s,;]+/) : v),
     z.array(z.string().trim()).transform((a) => [...new Set(a.filter(Boolean))]).pipe(z.array(z.string().min(1).max(64)).max(MAX_LIST)),
   ).optional(),
+  /** Only the phones of one store: "android" (Google's FCM) or "ios" (Apple's APNs); "all" both. */
+  platform: z.enum(['all', 'android', 'ios']).default('all'),
   title: text(80),
   body: text(240),
   /** Count who would get it, send nothing. */
