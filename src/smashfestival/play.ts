@@ -3,6 +3,7 @@ import { config } from '../config';
 import { ProductPurchase } from '../services/googlePlay';
 import { logger } from '../utils/logger';
 import { errorInfo } from '../utils/safeLog';
+import { pickServiceAccountKey } from './playKey';
 
 /**
  * Smash Festival's own Google Play settings. It is published in the app com.blocks.boom, so the other
@@ -13,10 +14,17 @@ import { errorInfo } from '../utils/safeLog';
  *                                          (it has to be invited to Blocks Boom! in Play Console)
  * SMASH_FESTIVAL_ALLOW_TEST_PURCHASES      licence testers' purchases are given unless this is "false"
  */
+const picked = pickServiceAccountKey([
+  ['SMASH_FESTIVAL_PLAY_SERVICE_ACCOUNT_KEY', process.env.SMASH_FESTIVAL_PLAY_SERVICE_ACCOUNT_KEY],
+  ['GOOGLE_PLAY_SERVICE_ACCOUNT_KEY', process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY],
+  ['FIREBASE_SERVICE_ACCOUNT_KEY', config.firebase.serviceAccountKey],
+]);
+if (picked.skipped.length) logger.warn({ skipped: picked.skipped }, 'smash-festival: service account key not a valid JSON key, skipped');
+
 export const sfPlay = {
   packageName: process.env.SMASH_FESTIVAL_PACKAGE_NAME || 'com.blocks.boom',
   licenseKey: process.env.SMASH_FESTIVAL_PLAY_LICENSE_KEY || null,
-  serviceAccountKey: process.env.SMASH_FESTIVAL_PLAY_SERVICE_ACCOUNT_KEY || config.play.serviceAccountKey || null,
+  serviceAccountKey: picked.key,
   allowTest: process.env.SMASH_FESTIVAL_ALLOW_TEST_PURCHASES !== 'false',
 };
 
