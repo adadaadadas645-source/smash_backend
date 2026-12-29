@@ -24,7 +24,7 @@ export const PIECE_NAMES: Record<number, string> = {
 export const OBSTACLES = ['none', 'shield', 'propeller', 'hammer', 'bridge', 'gears', 'mace'] as const;
 
 const MAX_OPS = 300;
-const MAX_PIECES = 400;
+const MAX_PIECES = 500;
 
 const num = (lo: number, hi: number) => z.number().finite().min(lo).max(hi);
 const pieceType = z.number().int().refine((t) => (PIECE_TYPES as readonly number[]).includes(t), { message: 'unknown piece type' });

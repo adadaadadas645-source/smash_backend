@@ -138,7 +138,7 @@ export function check(level: LevelFile): void {
   if (!stage) throw new LevelError('bölümde aşama yok');
   if (!stage.tables?.length) throw new LevelError('bölümde masa kalmadı');
   if (!stage.objects?.length) throw new LevelError('bölümde parça kalmadı');
-  if (stage.objects.length > 400) throw new LevelError(`bölümde ${stage.objects.length} parça var, en fazla 400`);
+  if (stage.objects.length > 500) throw new LevelError(`bölümde ${stage.objects.length} parça var, en fazla 500`);
   const ids = new Set(stage.tables.map((t) => t.id));
   if (ids.size !== stage.tables.length) throw new LevelError('aynı numaralı iki masa var');
   const lost = stage.objects.filter((p) => !ids.has(p.tableId)).length;
