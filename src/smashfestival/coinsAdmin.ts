@@ -45,6 +45,31 @@ export function coinsAdminRoutes(r: Router, slow: RequestHandler): void {
     res.set('Cache-Control', 'no-store').json({ success: true, players: found });
   }));
 
+  // GET /admin/coins/player/results?q=&level= one player's recent level results (balls given/left, shots, extras), newest first
+  r.get('/admin/coins/player/results', slow, viaKey, asyncRoute(async (req, res) => {
+    if (!config.adminApiKey) throw new AppError(404, 'not_found');
+    if (!allowed(req)) throw new AppError(401, 'invalid_admin_key');
+    const q = String(req.query.q ?? '').trim().slice(0, 64);
+    const level = Math.floor(Number(req.query.level));
+    if (!q) throw new AppError(400, 'bad_request', 'q');
+    let id = q;
+    if (!q.startsWith('p_')) {
+      const u = await sf.usernames().doc(usernameKey(q)).get();
+      if (!u.exists || !u.get('playerId')) throw new AppError(404, 'player_not_found');
+      id = u.get('playerId') as string;
+    }
+    let query = sf.levelResults().where('playerId', '==', id);
+    if (Number.isFinite(level) && level >= 1) query = query.where('level', '==', level);
+    const snap = await query.limit(200).get();
+    const rows = snap.docs.map((d) => {
+      const x = d.data();
+      const at = x.at?.toMillis?.() ?? 0;
+      return { at, level: x.level, won: x.won, quit: x.quit ?? false, fixed: x.fixed ?? false, ballsGiven: x.ballsGiven, ballsLeft: x.ballsLeft,
+        extraBalls: x.extraBalls ?? 0, shots: x.shots, blocksTotal: x.blocksTotal, blocksLeft: x.blocksLeft, powers: x.powers ?? {}, videoContinues: x.videoContinues ?? 0, appVersion: x.appVersion ?? null };
+    }).sort((a, b) => b.at - a.at).slice(0, 50);
+    res.set('Cache-Control', 'no-store').json({ success: true, playerId: id, results: rows });
+  }));
+
   // POST /admin/coins/player/level { q, level }: one player's level (only when q names exactly one player)
   r.post('/admin/coins/player/level', slow, viaKey, asyncRoute(async (req, res) => {
     if (!config.adminApiKey) throw new AppError(404, 'not_found');
