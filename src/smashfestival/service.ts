@@ -83,7 +83,7 @@ const groupCache = new TtlCache<Racer[]>(5_000, 3000);
 const table = (kind: Kind) => (kind === 'week' ? sf.weekly() : sf.monthly());
 const listName = (period: string | null, where: string) => (period ? `${period}_${where}` : where);
 
-function rowOf(p: Pick<Player, 'playerId' | 'name' | 'avatar' | 'country'>, period: string | null, points: number, at: number) {
+export function rowOf(p: Pick<Player, 'playerId' | 'name' | 'avatar' | 'country'>, period: string | null, points: number, at: number) {
   const key = orderKey(points, at);
   const order: Record<string, number> = { [listName(period, 'world')]: key };
   if (p.country) order[listName(period, p.country)] = key;

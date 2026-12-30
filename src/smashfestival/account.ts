@@ -7,7 +7,8 @@ import { hashPassword, passwordMatches, passwordSchema, usernameKey, usernameSch
 import { nameIsRude } from '../services/chatFilter';
 import { hashDeviceSecret } from '../services/tokenService';
 import { forgetKnown } from './auth';
-import { forgetBoards, Player, publicPlayer, service } from './service';
+import { forgetBoards, Player, publicPlayer, rowOf, service } from './service';
+import { periodOf, raceOf } from './rules';
 import { sf, sfLog } from './store';
 
 /**
@@ -116,6 +117,37 @@ export const account = {
     });
     if (number('bs_coins') > ODD_COINS) sfLog('save_coins_suspicious', playerId, { coins: number('bs_coins'), level: number('bs_level') }, 'warn');
     return rev;
+  },
+
+  /**
+   * The owner sets one player's level (a test account): the save's bs_level, the levels passed (level - 1) and the
+   * all-time row follow, and the running week's, month's and Duck Race's points start again from nothing (they were won
+   * above the new level). The phone keeps its own copy until the account is opened on it again (Restore Account).
+   */
+  async setLevel(playerId: string, level: number): Promise<{ level: number; passed: number; was: number }> {
+    const passed = level - 1;
+    const ref = sf.saves().doc(playerId);
+    const was = await db.runTransaction(async (tx) => {
+      const [p, save] = await tx.getAll(playerRef(playerId), ref);
+      if (!p.exists) throw new AppError(404, 'player_not_found');
+      const now = Date.now();
+      const before = save.exists ? ((save.get('rev') as number) ?? 0) : 0;
+      const keys = { ...((save.exists ? save.get('keys') : null) ?? {}), bs_level: String(level) } as Record<string, string>;
+      tx.set(ref, { playerId, rev: before + 1, keys, level, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.update(p.ref, { passed, passedAt: Timestamp.fromMillis(now), duckStep: 0 });
+      tx.delete(sf.weekly().doc(`${periodOf('week', now).id}_${playerId}`));
+      tx.delete(sf.monthly().doc(`${periodOf('month', now).id}_${playerId}`));
+      tx.delete(sf.duckEntries().doc(`${raceOf(now).id}_${playerId}`));
+      const player = p.data() as Player;
+      if (!player.hidden) {
+        if (passed > 0) tx.set(sf.leaderboard().doc(playerId), rowOf(player, null, passed, now));
+        else tx.delete(sf.leaderboard().doc(playerId));
+      }
+      return (p.get('passed') as number) ?? 0;
+    });
+    forgetBoards();
+    sfLog('admin_set_level', playerId, { level, was: was + 1 });
+    return { level, passed, was: was + 1 };
   },
 
   /** The player, the username, the save, every list's row and every prize. Purchases stay (refunds, fraud), the logs go by themselves. */

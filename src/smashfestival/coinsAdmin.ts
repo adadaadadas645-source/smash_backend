@@ -4,6 +4,7 @@ import { config } from '../config';
 import { requireAdmin } from '../middleware/auth';
 import { usernameKey } from '../services/accountService';
 import { AppError, asyncRoute } from '../middleware/errorHandler';
+import { account } from './account';
 import { coinBalances, coinDays, coinPlayer } from './coins';
 import { cookieOf, PAGE_CSP, passGood, wrap } from './levelReport';
 import { sf } from './store';
@@ -43,6 +44,24 @@ export function coinsAdminRoutes(r: Router, slow: RequestHandler): void {
     const found = await Promise.all(ids.map(async (id) => ({ id, coins: await coinPlayer(id) })));
     res.set('Cache-Control', 'no-store').json({ success: true, players: found });
   }));
+
+  // POST /admin/coins/player/level { q, level }: one player's level (only when q names exactly one player)
+  r.post('/admin/coins/player/level', slow, viaKey, asyncRoute(async (req, res) => {
+    if (!config.adminApiKey) throw new AppError(404, 'not_found');
+    if (!allowed(req)) throw new AppError(401, 'invalid_admin_key');
+    const q = String(req.body?.q ?? '').trim().slice(0, 64);
+    const level = Math.floor(Number(req.body?.level));
+    if (!q || !Number.isFinite(level) || level < 1 || level > 1000) throw new AppError(400, 'bad_request', 'q, level 1-1000');
+    let ids: string[] = [];
+    if (q.startsWith('p_')) ids = [q];
+    else {
+      const u = await sf.usernames().doc(usernameKey(q)).get();
+      if (u.exists && u.get('playerId')) ids = [u.get('playerId') as string];
+      else ids = (await sf.players().where('name', '==', q).limit(5).get()).docs.map((d) => d.id);
+    }
+    if (ids.length !== 1) throw new AppError(ids.length ? 409 : 404, ids.length ? 'several_players' : 'player_not_found');
+    res.set('Cache-Control', 'no-store').json({ success: true, playerId: ids[0], ...(await account.setLevel(ids[0], level)) });
+  }));
 }
 
 function page(): string {
@@ -54,6 +73,8 @@ function page(): string {
 <h2>Son günler</h2><label style="max-width:200px">Gün sayısı<select id="days" onchange="load()"><option>7</option><option selected>14</option><option>30</option><option>90</option></select></label>
 <div id="sum"></div><h3>Gelen altın (nereden)</h3><div id="in"></div><h3>Giden altın (nereye)</h3><div id="out"></div>
 <h2>Bir oyuncu</h2><form onsubmit="who();return false"><label>Kullanıcı adı, oyundaki isim ya da oyuncu id<input id="q" placeholder="Colman"></label><button>Göster</button></form><div id="who"></div>
+<h2>Oyuncunun bölümünü ayarla</h2><p>Test hesabı için. Kayıtlı oyun ve geçilen bölüm sayısı değişir; telefonda görünmesi için o telefonda Ayarlar → Restore Account ile hesaba yeniden girilir. Bu haftanın, bu ayın ve süren Ördek Yarışı'nın puanları sıfırlanır (önceki dönemler ve alınmış ödüller kalır).</p>
+<form onsubmit="setLv();return false"><label>Kullanıcı adı ya da oyuncu id<input id="lq" placeholder="Cristiona"></label><label>Bölüm<input id="lv" type="number" min="1" max="1000" placeholder="50"></label><button>Ayarla</button></form><div id="lvmsg"></div>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -74,6 +95,8 @@ async function who(){try{const j=await get('coins/player?q='+encodeURIComponent(
   const list=(o)=>Object.entries(o||{}).sort((a,b)=>b[1]-a[1]).map(([k,v])=>esc(nm(k))+': '+fmt(v)).join('<br>')||'–';
   return '<h3>'+esc(p.id)+'</h3><div class="cards"><div><b>'+fmt(c.balance)+'</b><span>Elindeki</span></div><div><b>'+c.level+'</b><span>Bölüm</span></div><div><b>'+new Date(c.lastAt).toLocaleString('tr-TR')+'</b><span>Son kayıt</span></div></div><div class="wide"><table><tr><th>Toplam gelen</th><th>Toplam giden</th></tr><tr><td style="white-space:normal;text-align:left">'+list(c.in)+'</td><td style="white-space:normal;text-align:left">'+list(c.out)+'</td></tr></table></div>'+
   '<details><summary>Son '+(c.events||[]).length+' hareket</summary><div class="wide"><table><tr><th>Zaman</th><th>Ne</th><th>Altın</th><th>Kalan</th><th>Bölüm</th></tr>'+[...(c.events||[])].reverse().map(e=>'<tr><td>'+new Date(e.t*1000).toLocaleString('tr-TR')+'</td><td>'+esc(nm(e.s))+'</td><td>'+(e.d>0?'+':'')+fmt(e.d)+'</td><td>'+fmt(e.b)+'</td><td>'+e.l+'</td></tr>').join('')+'</table></div></details>'}).join('')}catch(e){$('who').innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
+async function setLv(){try{const r=await fetch('coins/player/level',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q:$('lq').value,level:Number($('lv').value)})});const j=await r.json().catch(()=>({}));if(!r.ok||!j.success)throw new Error(j.message||j.error||('hata '+r.status));
+ $('lvmsg').innerHTML='<p>'+esc(j.playerId)+': bölüm '+j.was+' → '+j.level+'. Telefonda Restore Account ile hesaba yeniden gir.</p>'}catch(e){$('lvmsg').innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
 load();
 </script>`);
 }
