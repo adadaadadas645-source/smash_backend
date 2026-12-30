@@ -2,7 +2,7 @@ import { db } from '../firebase';
 import { logger } from '../utils/logger';
 import { errorInfo } from '../utils/safeLog';
 import { LEVEL_BALLS_SEED } from './levelBallsSeed';
-import { LEVEL_BALLS_DEFAULT, switchesOf, tableOf, type LevelBalls } from './levelBallsRules';
+import { answerOf, ballsOf, fixedOf, LEVEL_BALLS_COUNT, LEVEL_BALLS_DEFAULT, switchesOf, tableOf, type LevelBalls } from './levelBallsRules';
 import { sf } from './store';
 
 /** Read by every launch, kept 5 minutes: with mechanism false the 1000 levels are read in one go. */
@@ -43,17 +43,39 @@ export async function sfLevelBalls(): Promise<LevelBalls> {
       logger.warn({ err: errorInfo(err) }, 'smash-festival: level balls not made');
     });
     await made;
-    const switches = switchesOf((await sf.config().doc('levels').get()).data());
+    const data = (await sf.config().doc('levels').get()).data();
+    const switches = switchesOf(data);
     let balls: number[] = [];
     if (!switches.mechanism) {
       const snap = await sf.levelBalls().get();
       balls = tableOf(snap.docs.map((d) => ({ id: d.id, data: d.data() })));
     }
-    const value: LevelBalls = { ...switches, balls };
+    const value: LevelBalls = answerOf(switches, balls, fixedOf(data));
     cached = { at: Date.now(), value };
     return value;
   } catch (err) {
     logger.warn({ err: errorInfo(err) }, 'smash-festival: level balls not read');
     return cached?.value ?? LEVEL_BALLS_DEFAULT;
   }
+}
+
+/** The owner's always-this-many levels, as written (not as the game is told). */
+export async function sfFixedBalls(): Promise<Record<number, number>> {
+  return fixedOf((await sf.config().doc('levels').get()).data());
+}
+
+/** Level `level` always starts with `balls` for everyone; 0 takes it off (the measure deals it again). */
+export async function setFixedBalls(level: number, balls: number): Promise<Record<number, number>> {
+  if (!Number.isInteger(level) || level < 1 || level > LEVEL_BALLS_COUNT) throw new Error('bölüm 1-1000 olmalı');
+  const b = balls === 0 ? 0 : ballsOf(balls);
+  if (balls !== 0 && !b) throw new Error('top 1-200 olmalı');
+  const doc = sf.config().doc('levels');
+  const fixed = fixedOf((await doc.get()).data());
+  if (b) fixed[level] = b;
+  else delete fixed[level];
+  const stored = Object.fromEntries(Object.entries(fixed).map(([k, v]) => [k, v]));
+  await doc.set({ fixed: stored }, { mergeFields: ['fixed'] });
+  cached = null;
+  logger.info({ level, balls: b }, 'smash-festival: fixed balls set');
+  return fixed;
 }

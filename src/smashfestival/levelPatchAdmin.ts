@@ -12,6 +12,7 @@ import {
 } from './levelPatches';
 import { bulkBody, FILES, levelsOnly, MAX_SLOT, OBSTACLES, orderBody, patchBody, PIECE_NAMES, PIECE_TYPES } from './levelPatchRules';
 import { LevelError } from './levelResolve';
+import { setFixedBalls, sfFixedBalls } from './levelBalls';
 
 /**
  * The owner's changes to the levels from outside the game (levelPatches.ts), and what the game asks for.
@@ -36,6 +37,8 @@ import { LevelError } from './levelResolve';
  *   POST   /admin/level-patches/order            { map: { "50": 120 }, swap: [[50, 51]], mode: merge|replace }
  *   POST   /admin/level-patches/testers          { add: [...], remove: [...] } player ids or usernames
  *   POST   /admin/level-patches/enabled          { enabled: false } every phone back to the game's own levels
+ *   POST   /admin/level-patches/fixed-balls      { level, balls } this level always starts with exactly these balls for
+ *                                                everyone (the measure leaves it alone); balls 0: dealt by the measure again
  *   GET    /admin/level-patches/history?level=&limit=
  *   POST   /admin/level-patches/rollback         { id } one entry, or { batch } everything changed together
  */
@@ -90,7 +93,7 @@ export function levelPatchRoutes(r: Router, slow: RequestHandler): void {
       res.redirect(303, 'levels');
       return;
     }
-    if (req.get('x-admin-key') || req.query.json === '1') res.set('Cache-Control', 'no-store').json({ success: true, ...(await overview()) });
+    if (req.get('x-admin-key') || req.query.json === '1') res.set('Cache-Control', 'no-store').json({ success: true, ...(await overview()), fixedBalls: await sfFixedBalls().catch(() => ({})) });
     else res.status(200).set('Cache-Control', 'no-store').set('Content-Security-Policy', PAGE_CSP).type('html').send(page());
   }));
 
@@ -161,6 +164,14 @@ export function levelPatchRoutes(r: Router, slow: RequestHandler): void {
   r.post('/admin/level-patches/enabled', ...admin, route(async (req) => {
     const b = z.object({ enabled: z.boolean() }).parse(req.body);
     return { enabled: (await setEnabled(b.enabled)).enabled };
+  }));
+  r.post('/admin/level-patches/fixed-balls', ...admin, route(async (req) => {
+    const b = z.object({ level: z.number().int().min(1).max(1000), balls: z.number().int().min(0).max(200) }).parse(req.body);
+    try {
+      return { fixedBalls: await setFixedBalls(b.level, b.balls) };
+    } catch (err) {
+      throw new LevelError(err instanceof Error ? err.message : 'olmadı');
+    }
   }));
   r.get('/admin/level-patches/history', ...admin, route(async (req) => {
     const level = Number(req.query.level ?? 0);
@@ -258,6 +269,10 @@ function page(): string {
 <button type="button" onclick="order('reset')" style="background:var(--red)">Sırayı tamamen sıfırla</button></form>
 <div id="order"></div>
 
+<h2>Her zaman aynı top</h2><p>Bu bölümlerde herkes her denemede tam bu kadar topla başlar; zorluk mekanizması (oyuncuya göre azaltma/artırma, tekrar bonusu) bu bölüme dokunmaz. Diğer bölümler eskisi gibi. Telefon açılışta ve oyuna dönünce alır (en geç 5 dakika).</p>
+<form onsubmit="return false"><label>Bölüm ve top (ör. 499 32; 499 0: kaldır)<input id="fixed" placeholder="499 32"></label><button type="button" onclick="fixedSet()">Ayarla</button></form>
+<div id="fixedList"></div>
+
 <h2>Test oyuncuları</h2><p>Test olarak kaydedilen değişiklikleri sadece bunlar görür. Kullanıcı adı ya da oyuncu id (p_…).</p>
 <form onsubmit="return false"><label>Oyuncu<input id="tester" placeholder="cey"></label><button type="button" onclick="testers('add')">Ekle</button><button type="button" onclick="testers('remove')">Çıkar</button></form>
 <div id="testers"></div>
@@ -295,6 +310,7 @@ async function save(preview){try{const levels=$('levels').value.trim();if(!level
  const j=await call('/bulk','POST',{...b,levels});say('Kaydedildi. '+result(j));load()}catch(e){say(esc(e.message),true)}}
 async function levelsCall(path){try{const levels=$('levels').value.trim();if(!levels)throw new Error('Bölüm yaz');if(path==='remove'&&!confirm(levels+' oyundaki haline dönsün mü?'))return;const j=await call('/'+path,'POST',{levels});say((path==='publish'?'Yayına alındı. ':'Döndü. ')+result(j));load()}catch(e){say(esc(e.message),true)}}
 async function order(kind){try{let b;if(kind==='swap'){const [a,c]=nums($('swap').value);b={swap:[[a,c]]}}else if(kind==='map'){const [a,c]=nums($('map').value);b={map:{[a]:c}}}else{if(!confirm('Bütün sıra değişiklikleri silinsin mi?'))return;b={mode:'replace',map:{}}}const j=await call('/order','POST',b);say('Sıra kaydedildi.');load()}catch(e){say(esc(e.message),true)}}
+async function fixedSet(){try{const [l,b]=nums($('fixed').value);if(!l||b===undefined||isNaN(b))throw new Error('Bölüm ve top yaz: 499 32');const j=await call('/fixed-balls','POST',{level:l,balls:b});say(b?('Bölüm '+l+' artık her zaman '+b+' topla başlar.'):('Bölüm '+l+' yine mekanizmayla.'));load()}catch(e){say(esc(e.message),true)}}
 async function testers(kind){try{const v=$('tester').value.trim();const j=await call('/testers','POST',{[kind]:[v]});say('Test oyuncuları: '+j.testers.length+(j.notFound.length?' (bulunamadı: '+esc(j.notFound.join(', '))+')':''));load()}catch(e){say(esc(e.message),true)}}
 async function undo(b){try{if(!confirm('Geri alınsın mı?'))return;const j=await call('/rollback','POST',b);say('Geri alındı: '+j.undone+' kayıt.');load()}catch(e){say(esc(e.message),true)}}
 let LAST=null;
@@ -329,6 +345,7 @@ async function load(){try{const j=await call('?json=1','GET');
  $('cards').innerHTML='<div><b>'+(j.enabled?'Açık':'Kapalı')+'</b><span>Sunucudan bölüm değişikliği</span></div><div><b>'+j.patches.length+'</b><span>Değişen bölüm dosyası</span></div><div><b>'+j.patches.filter(p=>p.test).length+'</b><span>Sadece testte</span></div><div><b>'+Object.keys(j.order).length+'</b><span>Yeri değişen bölüm</span></div><div><b>'+j.testers.length+'</b><span>Test oyuncusu</span></div>';
  const t=$('toggle');t.textContent=j.enabled?'Hepsini kapat (herkes oyundaki bölümleri oynasın)':'Tekrar aç';t.style.background=j.enabled?'var(--red)':'';t.onclick=async()=>{if(!confirm(j.enabled?'Kapatılsın mı? Değişiklikler silinmez, sadece durur.':'Açılsın mı?'))return;try{await call('/enabled','POST',{enabled:!j.enabled});load()}catch(e){say(esc(e.message),true)}};
  $('order').innerHTML=Object.keys(j.order).length?'<p>'+Object.entries(j.order).map(([s,f])=>'Bölüm '+s+' → dosya '+f).join(', ')+'</p>':'<p>Sıra oyundaki gibi.</p>';
+ const fx=Object.entries(j.fixedBalls||{});$('fixedList').innerHTML='<p>'+(fx.length?fx.map(([l,b])=>'Bölüm '+l+': her zaman '+b+' top').join(', '):'Yok; bütün bölümler mekanizmayla.')+'</p>';
  $('testers').innerHTML='<p>'+(j.testers.length?j.testers.map(esc).join(', '):'Test oyuncusu yok.')+'</p>';
  $('list').innerHTML=j.patches.length?'<div class="wide"><table><tr><th>Dosya</th><th>Durum</th><th>Adım</th><th>Hareket</th><th>Not</th></tr>'+j.patches.map(p=>'<tr><td><a href="#" onclick="$(\\'lookN\\').value='+p.file+';look();return false">'+p.file+'</a></td><td>'+(p.test?'test':'yayında')+'</td><td>'+p.ops+(p.json?' + dosya':'')+'</td><td>'+(p.spread?'var':'')+'</td><td style="white-space:normal">'+esc(p.note||'')+'</td></tr>').join('')+'</table></div>':'<p>Hiç değişiklik yok; herkes oyundaki bölümleri oynuyor.</p>';
  const h=await call('/history?limit=50','GET');$('hist').innerHTML=hist(h.history)}catch(e){say(esc(e.message),true)}}

@@ -50,3 +50,25 @@ test('level result: the shots that met the table are kept when sent', () => {
   assert.equal(levelResultSchema.parse(base).hits, undefined);
   assert.equal(levelResultSchema.parse({ ...base, hits: 6 }).hits, 6);
 });
+
+test('level balls: always-this-many levels, the rest by the measure', async () => {
+  const { answerOf, fixedOf } = await import('../src/smashfestival/levelBallsRules');
+  const fixed = fixedOf({ fixed: { 499: 32, '7': '20', bad: 3, 1200: 5, 8: 0 } });
+  assert.deepEqual(fixed, { 499: 32, 7: 20 });
+  // Nothing fixed: the game is told exactly what it always was.
+  assert.deepEqual(answerOf({ mechanism: true, retryBonus: true }, [], {}), { mechanism: true, retryBonus: true, balls: [] });
+  // Fixed with the mechanism on: only those levels written, every other 0 (dealt by the measure).
+  const a = answerOf({ mechanism: true, retryBonus: true }, [], fixed);
+  assert.equal(a.mechanism, false);
+  assert.equal(a.retryBonus, true);
+  assert.equal(a.balls.length, 1000);
+  assert.equal(a.balls[498], 32);
+  assert.equal(a.balls[6], 20);
+  assert.equal(a.balls.filter((b) => b > 0).length, 2);
+  // Mechanism off: the table, the fixed levels over it.
+  const table = new Array(1000).fill(25);
+  const c = answerOf({ mechanism: false, retryBonus: false }, table, { 499: 32 });
+  assert.equal(c.balls[498], 32);
+  assert.equal(c.balls[0], 25);
+  assert.equal(table[498], 25, 'the table itself is not changed');
+});
