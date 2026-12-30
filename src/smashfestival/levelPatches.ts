@@ -171,7 +171,7 @@ async function writePatches(files: number[], note: string, make: (file: number, 
 
 /** One level's or many levels' patches: `set` in place of what they had, `append` after it. */
 export async function putPatches(files: number[], body: PatchBody, mode: 'set' | 'append') {
-  return writePatches(files, body.note, (file, was, v) => merged(was, body, mode, file, v));
+  return writePatches(files, body.note, (file, was, v) => merged(was, body, mode, file, v, baseSpread));
 }
 
 /** Back to the game's own files. */
@@ -295,8 +295,10 @@ export async function inspect(slotOrFile: number, asFile: boolean, preview?: { b
   const p = patches.get(file);
   const now = p?.resolved ? (JSON.parse(p.resolved) as LevelFile) : own;
   let tried: { level: LevelFile; notes: string[] } | null = null;
+  let nextSpread: LevelSpread | undefined;
   if (preview) {
-    const next = merged(plain(p), preview.body, preview.mode, file, 0);
+    const next = merged(plain(p), preview.body, preview.mode, file, 0, baseSpread);
+    nextSpread = next.spread ?? baseSpread(file);
     tried = next.ops.length || next.json ? resolve(file, next.ops, next.json) : { level: own, notes: [] };
   }
   const show = tried?.level ?? now;
@@ -307,11 +309,43 @@ export async function inspect(slotOrFile: number, asFile: boolean, preview?: { b
     notes: tried?.notes ?? p?.notes ?? [],
     own: { moveCount: own.moveCount, difficulty: own.difficulty, pieces: census(own), tables: own.stages[0].tables.length, spread: baseSpread(file) },
     now: { moveCount: now.moveCount, difficulty: now.difficulty, pieces: census(now), tables: now.stages[0].tables.length, spread: p?.spread ?? baseSpread(file) },
-    preview: tried ? { moveCount: show.moveCount, difficulty: show.difficulty, pieces: census(show), tables: show.stages[0].tables.length } : undefined,
+    preview: tried ? { moveCount: show.moveCount, difficulty: show.difficulty, pieces: census(show), tables: show.stages[0].tables.length, spread: nextSpread } : undefined,
     pieceList: pieceList(show),
     tables: show.stages[0].tables,
     blockers: show.stages[0].blockers ?? [],
+    bounds: bounds(show),
+    /** The file as it is played now (or as the preview would make it), for the owner to edit and upload whole. */
+    json: JSON.stringify(show),
   };
+}
+
+/** Where the pieces stand in the game's world (each table's place and turn applied, as BSGameManager builds them), so the
+ *  owner can give obstacle paths and table ranges in the same numbers. Rounded to 0.1. */
+export function bounds(level: LevelFile) {
+  const stage = level.stages[0];
+  const r = (n: number) => Math.round(n * 10) / 10;
+  const lo = { x: Infinity, y: Infinity, z: Infinity }, hi = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (const p of stage.objects) {
+    const t = stage.tables.find((x) => x.id === p.tableId);
+    const base = t ? t.pos : { x: 0, y: 2.9, z: 0 };
+    const q = (t?.rot as { x: number; y: number; z: number; w: number } | undefined) ?? { x: 0, y: 0, z: 0, w: 1 };
+    const w = turn(q, p.pos);
+    const at = { x: base.x + w.x, y: base.y + w.y, z: base.z + w.z };
+    for (const k of ['x', 'y', 'z'] as const) {
+      lo[k] = Math.min(lo[k], at[k] - 0.5);
+      hi[k] = Math.max(hi[k], at[k] + 0.5);
+    }
+  }
+  if (!Number.isFinite(lo.x)) return null;
+  return { min: { x: r(lo.x), y: r(lo.y), z: r(lo.z) }, max: { x: r(hi.x), y: r(hi.y), z: r(hi.z) }, center: { x: r((lo.x + hi.x) / 2), y: r((lo.y + hi.y) / 2) } };
+}
+
+/** v turned by the unit quaternion q. */
+function turn(q: { x: number; y: number; z: number; w: number }, v: { x: number; y: number; z: number }) {
+  const n = Math.hypot(q.x, q.y, q.z, q.w) || 1;
+  const x = q.x / n, y = q.y / n, z = q.z / n, w = q.w / n;
+  const tx = 2 * (y * v.z - z * v.y), ty = 2 * (z * v.x - x * v.z), tz = 2 * (x * v.y - y * v.x);
+  return { x: v.x + w * tx + (y * tz - z * ty), y: v.y + w * ty + (z * tx - x * tz), z: v.z + w * tz + (x * ty - y * tx) };
 }
 
 /** Everything the owner has changed, for the list. */

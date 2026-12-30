@@ -102,6 +102,10 @@ export function levelPatchRoutes(r: Router, slow: RequestHandler): void {
       'levels 300-350: 2 TNT each, test only': { levels: '300-350', mode: 'append', test: true, ops: [{ op: 'convert', count: 2, to: 51 }] },
       'pieces 3 and 7 become ice': { ops: [{ op: 'set_type', idx: [3, 7], type: 61 }] },
       'a moving table and a hammer': { spread: { slide: true, added: true, obstacle: 'hammer' } },
+      'every table spins at 40°/s, the rest of the level as it is': { spreadPatch: { spin: true }, ops: [{ op: 'table_motion', spin: { on: true, speed: 40 } }] },
+      'two shields going up and down, and a hammer': { spreadPatch: { obstacle: 'shield', obstacle2: 'hammer' }, ops: [{ op: 'blockers', blockers: [
+        { width: 2.6, initZ: -2, startNormalized: 0, minPos: { x: -2, y: 4 }, maxPos: { x: -2, y: 9 }, posHalfCycleDuration: 2.5, initRotEuler: 0, rotInSecEuler: 0 },
+        { width: 2.6, initZ: -2, startNormalized: 0.5, minPos: { x: 2, y: 4 }, maxPos: { x: 2, y: 9 }, posHalfCycleDuration: 2.5, initRotEuler: 0, rotInSecEuler: 0 }] }] },
       '5 more balls in the file': { ops: [{ op: 'set_moves', moveCount: 30 }] },
       'level 50 plays file 120, and 60 and 61 change places': { map: { 50: 120 }, swap: [[60, 61]] },
     },
@@ -194,7 +198,9 @@ function page(): string {
 <option value="set_type">Belli parçaları çevir (numarayla)</option>
 <option value="set_moves">Top sayısı (bölüm dosyasındaki)</option>
 <option value="set_difficulty">Zorluk</option>
-<option value="spread">Masa hareketi ve engel</option>
+<option value="motion">Masa hareketi (dönme hızı, inip kalkma, kayma)</option>
+<option value="obstacles">Engeller (tür, kaç tane, nereden nereye gidecek)</option>
+<option value="spread">Masa hareketi ve engel (açık/kapalı, eski)</option>
 <option value="remove_pieces">Parça kaldır (numarayla)</option>
 <option value="raw">Adımları JSON yaz (gelişmiş)</option>
 <option value="json">Tüm bölüm dosyasını yükle (gelişmiş)</option>
@@ -215,6 +221,26 @@ function page(): string {
 <label><input type="checkbox" id="wagon" style="width:auto"> Vagon</label>
 <label>Engel<select id="obs">${obstacleOptions}</select></label><label>İkinci engel<select id="obs2">${obstacleOptions}</select></label>
 <label><input type="checkbox" id="nospread" style="width:auto"> Hareket/engel değişikliğini kaldır (oyundakine dön)</label></div>
+<div data-for="motion">
+<p class="hint">Önce yukarıdan bölüme bak: masaları ve yerlerini görürsün. Bir masa ya hep kayar ya inip kalkar, ikisi birden olmaz.</p>
+<label>Masa (boş: hepsi; 0 ilk masa)<input id="mTable" inputmode="numeric"></label>
+<label>Dönme<select id="mSpin"><option value="">değiştirme</option><option value="on">dönsün</option><option value="off">dönmesin</option></select></label>
+<label>Dönme hızı (derece/sn; 14 yavaş, 30 orta, 60 hızlı)<input id="mSpinSpd" inputmode="decimal" value="20"></label>
+<label>Yön<select id="mSpinDir"><option value="1">saat yönünün tersi</option><option value="-1">saat yönü</option></select></label>
+<label>İnip kalkma<select id="mLift"><option value="">değiştirme</option><option value="on">inip kalksın</option><option value="off">inip kalkmasın</option></select></label>
+<label>Ne kadar yükselsin (en fazla 3.1)<input id="mLiftH" inputmode="decimal" value="1.8"></label>
+<label>İnip kalkma hızı (0.8 normal)<input id="mLiftSpd" inputmode="decimal" value="0.8"></label>
+<label>Sağa sola kayma<select id="mSlide"><option value="">değiştirme</option><option value="on">kaysın</option><option value="off">kaymasın</option></select></label>
+<label>Her yana ne kadar kaysın (1.3 normal)<input id="mSlideH" inputmode="decimal" value="1.3"></label>
+<label>Kayma hızı (1 normal)<input id="mSlideSpd" inputmode="decimal" value="1"></label></div>
+<div data-for="obstacles">
+<p class="hint" id="oHint">Önce yukarıdan bölüme bak: parçaların durduğu yer burada görünür, yolları ona göre yazarsın.</p>
+<label>Engel<select id="oKind" onchange="oShow()">${obstacleOptions}</select></label>
+<div id="oPaths"><p class="hint">Kalkan ve pervanede her satır bir engel (en fazla 6). Satır yoksa oyun yerini kendi seçer. x: sol eksi, sağ artı; y: yükseklik. Oyun engeli parçaların dibinin biraz üstü ile ekranın üst kısmı arasında tutar.</p>
+<div id="oRows"></div>
+<button type="button" onclick="oAdd('v')">+ yukarı-aşağı giden</button> <button type="button" onclick="oAdd('h')">+ sağa-sola giden</button> <button type="button" onclick="oAdd('s')">+ duran</button></div>
+<p class="hint" id="oAuto">Çekiç, köprü, çark ve gürzün yerini ve sallanmasını oyun parçalara göre kendisi ayarlar; aralıklarını buradan değiştirmek oyunun yeni sürümünü ister.</p>
+<label>İkinci engel (ilkinin önünde, yerini oyun seçer)<select id="oKind2">${obstacleOptions}</select></label></div>
 <div data-for="raw"><label>Adımlar (JSON dizi; örnekler: <a href="level-patches/help" target="_blank">yardım</a>)<textarea id="raw" rows="6" style="width:100%;font:13px monospace" placeholder='[{"op":"convert","count":2,"to":51}]'></textarea></label></div>
 <div data-for="json"><label>Bölüm dosyası (Level300.json gibi)<textarea id="file" rows="6" style="width:100%;font:13px monospace"></textarea></label></div>
 <label>Nasıl<select id="mode"><option value="append">Önceki değişikliklerin üstüne ekle</option><option value="set">Önceki değişiklikleri sil, sadece bu olsun</option></select></label>
@@ -254,6 +280,12 @@ function stepBody(){const a=$('act').value,b={};
  if(a==='set_moves')b.ops=[{op:'set_moves',moveCount:+$('moves').value}];
  if(a==='set_difficulty')b.ops=[{op:'set_difficulty',difficulty:+$('diff').value}];
  if(a==='spread')b.spread=$('nospread').checked?null:{slide:$('slide').checked,lift:$('lift').checked,spin:$('spin').checked,wagon:$('wagon').checked,added:true,obstacle:$('obs').value,obstacle2:$('obs2').value};
+ if(a==='motion'){const op={op:'table_motion'};const t=$('mTable').value.trim();if(t!=='')op.tableId=+t;const sp={};
+  if($('mSpin').value){op.spin={on:$('mSpin').value==='on',speed:Math.abs(+$('mSpinSpd').value||20)*+$('mSpinDir').value};if(op.spin.on)sp.spin=true;else if(t==='')sp.spin=false}
+  if($('mLift').value){op.lift={on:$('mLift').value==='on',height:+$('mLiftH').value||1.8,speed:+$('mLiftSpd').value||0.8};if(op.lift.on)sp.lift=true;else if(t==='')sp.lift=false}
+  if($('mSlide').value){op.slide={on:$('mSlide').value==='on',half:+$('mSlideH').value||1.3,speed:+$('mSlideSpd').value||1};if(op.slide.on)sp.slide=true;else if(t==='')sp.slide=false}
+  if(!op.spin&&!op.lift&&!op.slide)throw new Error('Dönme, inip kalkma ya da kaymadan birini seç');b.ops=[op];b.spreadPatch=sp}
+ if(a==='obstacles'){const k=$('oKind').value;b.spreadPatch={obstacle:k,obstacle2:$('oKind2').value};if(k==='shield'||k==='propeller')b.ops=[{op:'blockers',blockers:oRead()}]}
  if(a==='raw')b.ops=JSON.parse($('raw').value||'[]');
  if(a==='json')b.json=$('file').value;
  return b}
@@ -265,16 +297,33 @@ async function levelsCall(path){try{const levels=$('levels').value.trim();if(!le
 async function order(kind){try{let b;if(kind==='swap'){const [a,c]=nums($('swap').value);b={swap:[[a,c]]}}else if(kind==='map'){const [a,c]=nums($('map').value);b={map:{[a]:c}}}else{if(!confirm('Bütün sıra değişiklikleri silinsin mi?'))return;b={mode:'replace',map:{}}}const j=await call('/order','POST',b);say('Sıra kaydedildi.');load()}catch(e){say(esc(e.message),true)}}
 async function testers(kind){try{const v=$('tester').value.trim();const j=await call('/testers','POST',{[kind]:[v]});say('Test oyuncuları: '+j.testers.length+(j.notFound.length?' (bulunamadı: '+esc(j.notFound.join(', '))+')':''));load()}catch(e){say(esc(e.message),true)}}
 async function undo(b){try{if(!confirm('Geri alınsın mı?'))return;const j=await call('/rollback','POST',b);say('Geri alındı: '+j.undone+' kayıt.');load()}catch(e){say(esc(e.message),true)}}
-function renderLook(j){const sp=s=>['slide','lift','spin','wagon'].filter(k=>s[k]).join(', ')+(s.obstacle&&s.obstacle!=='none'?' engel: '+s.obstacle:'')+(s.obstacle2&&s.obstacle2!=='none'?' + '+s.obstacle2:'')||'yok';
+let LAST=null;
+const f1=n=>Math.round(n*10)/10;
+function oShow(){const k=$('oKind').value,laid=k==='shield'||k==='propeller';$('oPaths').style.display=laid?'':'none';$('oAuto').style.display=laid||k==='none'?'none':''}
+function oAdd(kind,v){const B=LAST&&LAST.bounds,c=B?B.center:{x:0,y:4},lo=B?B.min:{x:-2,y:3,z:-2},hi=B?B.max:{x:2,y:6};
+ v=v||(kind==='v'?{ax:c.x,ay:f1(lo.y+1),bx:c.x,by:f1(hi.y),t:2.5}:kind==='h'?{ax:f1(lo.x-0.5),ay:c.y,bx:f1(hi.x+0.5),by:c.y,t:2.5}:{ax:c.x,ay:c.y,bx:c.x,by:c.y,t:0});
+ if($('oRows').children.length>=6)return say('En fazla 6 engel',true);const d=document.createElement('div');d.className='orow';d.style.cssText='border:1px solid #ccc;padding:6px;margin:6px 0;border-radius:6px';
+ const inp=(id,lab,val)=>'<label style="display:inline-block;width:31%;margin-right:2%">'+lab+'<input data-k="'+id+'" inputmode="decimal" value="'+val+'"></label>';
+ d.innerHTML=inp('ax','Başlangıç x',v.ax)+inp('ay','Başlangıç y',v.ay)+inp('t','Bir gidiş (sn; 0 durur)',v.t)+inp('bx','Bitiş x',v.bx)+inp('by','Bitiş y',v.by)+inp('w','Boyut (2-3.6)',v.w??2.6)+inp('p','Nereden başlasın (0-1)',v.p??0)+inp('r','Pervane dönüşü (derece/sn)',v.r??70)+'<button type="button" onclick="this.parentNode.remove()" style="background:var(--red)">sil</button>';
+ $('oRows').appendChild(d)}
+function oRead(){const z=LAST&&LAST.bounds?Math.max(-20,f1(LAST.bounds.min.z-1.2)):-2;return [...document.querySelectorAll('#oRows .orow')].map(d=>{const g=k=>+d.querySelector('[data-k="'+k+'"]').value||0;
+ return {width:Math.min(20,Math.max(0.1,g('w'))),initZ:z,startNormalized:Math.min(1,Math.max(0,g('p'))),minPos:{x:g('ax'),y:g('ay')},maxPos:{x:g('bx'),y:g('by')},posHalfCycleDuration:Math.max(0,g('t')),initRotEuler:0,rotInSecEuler:g('r')}})}
+function oLoad(j){$('oRows').innerHTML='';const s=j.now.spread||{};$('oKind').value=s.obstacle||'none';$('oKind2').value=s.obstacle2||'none';
+ if(s.obstacle==='shield'||s.obstacle==='propeller')(j.blockers||[]).forEach(b=>oAdd('s',{ax:f1(b.minPos.x),ay:f1(b.minPos.y),bx:f1(b.maxPos.x),by:f1(b.maxPos.y),t:b.posHalfCycleDuration,w:b.width,p:b.startNormalized,r:b.rotInSecEuler}));oShow()}
+function editFile(){if(!LAST)return;$('act').value='json';show();$('file').value=LAST.json;$('mode').value='set';$('file').scrollIntoView()}
+function renderLook(j){LAST=j;const sp=s=>['slide','lift','spin','wagon'].filter(k=>s[k]).join(', ')+(s.obstacle&&s.obstacle!=='none'?' engel: '+s.obstacle:'')+(s.obstacle2&&s.obstacle2!=='none'?' + '+s.obstacle2:'')||'yok';
  $('look').innerHTML='<div class="wide"><table><tr><th></th><th>Oyundaki</th><th>Şu an</th>'+(j.preview?'<th>Önizleme</th>':'')+'</tr>'+
  '<tr><td>Dosya</td><td colspan="3">'+j.file+(j.patch?(j.patch.test?' (değişiklik test oyuncularında)':' (değişiklik yayında)'):' (değişiklik yok)')+'</td></tr>'+
  '<tr><td>Top</td><td>'+j.own.moveCount+'</td><td>'+j.now.moveCount+'</td>'+(j.preview?'<td>'+j.preview.moveCount+'</td>':'')+'</tr>'+
  '<tr><td>Zorluk</td><td>'+j.own.difficulty+'</td><td>'+j.now.difficulty+'</td>'+(j.preview?'<td>'+j.preview.difficulty+'</td>':'')+'</tr>'+
  '<tr><td>Parçalar</td><td style="white-space:normal">'+census(j.own.pieces)+'</td><td style="white-space:normal">'+census(j.now.pieces)+'</td>'+(j.preview?'<td style="white-space:normal">'+census(j.preview.pieces)+'</td>':'')+'</tr>'+
- '<tr><td>Hareket/engel</td><td>'+sp(j.own.spread)+'</td><td>'+sp(j.now.spread)+'</td></tr></table></div>'+
+ '<tr><td>Hareket/engel</td><td>'+sp(j.own.spread)+'</td><td>'+sp(j.now.spread)+'</td>'+(j.preview?'<td>'+(j.preview.spread?sp(j.preview.spread):'')+'</td>':'')+'</tr></table></div>'+
  (j.notes&&j.notes.length?'<p class="err">'+esc(j.notes.join(' '))+'</p>':'')+
+ (j.bounds?'<p>Parçaların yeri: x '+j.bounds.min.x+' … '+j.bounds.max.x+', y '+j.bounds.min.y+' … '+j.bounds.max.y+' (orta x '+j.bounds.center.x+', y '+j.bounds.center.y+')</p>':'')+
+ '<p>Masalar: '+(j.tables||[]).map(t=>'<b>'+t.id+'</b> (x '+f1(t.pos.x)+', y '+f1(t.pos.y)+(t.doRot?', dönüyor '+t.rotSpd+'°/sn':'')+(t.movV?', inip kalkıyor '+f1(t.movVMax-t.movVMin):'')+(t.movH?', kayıyor '+f1(t.movHMin)+'…'+f1(t.movHMax):'')+')').join(', ')+'</p>'+
+ '<p><button type="button" onclick="editFile()">Bu bölümün dosyasını aç ve elle düzenle</button></p>'+
  '<details><summary>Parça numaraları ('+j.pieceList.length+')</summary><div class="wide"><table><tr><th>No</th><th>Parça</th><th>Boy</th><th>Masa</th><th>x</th><th>y</th><th>z</th></tr>'+j.pieceList.map(p=>'<tr><td>'+p.i+'</td><td>'+esc(NAMES[p.type]||p.type)+' ('+p.type+')</td><td>'+p.size+'</td><td>'+p.tableId+'</td><td>'+p.pos.x+'</td><td>'+p.pos.y+'</td><td>'+p.pos.z+'</td></tr>').join('')+'</table></div></details>'}
-async function look(){try{const n=+$('lookN').value;const j=await call('/level/'+n,'GET');renderLook(j);$('levels').value=n;const h=await call('/history?level='+n+'&limit=20','GET');$('look').innerHTML+=hist(h.history)}catch(e){say(esc(e.message),true)}}
+async function look(){try{const n=+$('lookN').value;const j=await call('/level/'+n,'GET');renderLook(j);oLoad(j);$('levels').value=n;const h=await call('/history?level='+n+'&limit=20','GET');$('look').innerHTML+=hist(h.history)}catch(e){say(esc(e.message),true)}}
 function hist(rows){if(!rows.length)return '<p>Geçmiş yok.</p>';return '<div class="wide"><table><tr><th>Ne zaman</th><th>Ne</th><th>Not</th><th></th></tr>'+rows.map(h=>'<tr><td>'+new Date(h.at).toLocaleString('tr-TR')+'</td><td>'+(h.kind==='patch'?'Bölüm dosyası '+h.file+(h.after?(h.after.test?' (test)':' (yayında)'):' → oyundaki hali'):esc(h.kind))+'</td><td style="white-space:normal">'+esc(h.note||'')+'</td><td><a href="#" onclick="undo({id:\\''+h.id+'\\'});return false">bunu geri al</a> · <a href="#" onclick="undo({batch:\\''+h.batch+'\\'});return false">hepsini (aynı anda yapılanlar)</a></td></tr>').join('')+'</table></div>'}
 async function load(){try{const j=await call('?json=1','GET');
  $('cards').innerHTML='<div><b>'+(j.enabled?'Açık':'Kapalı')+'</b><span>Sunucudan bölüm değişikliği</span></div><div><b>'+j.patches.length+'</b><span>Değişen bölüm dosyası</span></div><div><b>'+j.patches.filter(p=>p.test).length+'</b><span>Sadece testte</span></div><div><b>'+Object.keys(j.order).length+'</b><span>Yeri değişen bölüm</span></div><div><b>'+j.testers.length+'</b><span>Test oyuncusu</span></div>';
@@ -283,6 +332,6 @@ async function load(){try{const j=await call('?json=1','GET');
  $('testers').innerHTML='<p>'+(j.testers.length?j.testers.map(esc).join(', '):'Test oyuncusu yok.')+'</p>';
  $('list').innerHTML=j.patches.length?'<div class="wide"><table><tr><th>Dosya</th><th>Durum</th><th>Adım</th><th>Hareket</th><th>Not</th></tr>'+j.patches.map(p=>'<tr><td><a href="#" onclick="$(\\'lookN\\').value='+p.file+';look();return false">'+p.file+'</a></td><td>'+(p.test?'test':'yayında')+'</td><td>'+p.ops+(p.json?' + dosya':'')+'</td><td>'+(p.spread?'var':'')+'</td><td style="white-space:normal">'+esc(p.note||'')+'</td></tr>').join('')+'</table></div>':'<p>Hiç değişiklik yok; herkes oyundaki bölümleri oynuyor.</p>';
  const h=await call('/history?limit=50','GET');$('hist').innerHTML=hist(h.history)}catch(e){say(esc(e.message),true)}}
-show();load();
+show();oShow();load();
 </script>`);
 }

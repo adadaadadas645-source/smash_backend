@@ -69,6 +69,16 @@ export const opSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('set_difficulty'), difficulty: z.number().int().min(0).max(2) }),
   /** A table's fields changed (where it stands, its size, how it moves). */
   z.object({ op: z.literal('table'), tableId, set: tableFields }),
+  /** How tables move, in plain terms (the owner's "Masa hareketi" form): every table, or only `tableId`. Each part left
+   *  out stays as it is. spin: degrees a second (minus: the other way). lift: how high it rises from where it stands (the
+   *  game allows 3.1 at most). slide: how far it goes to each side of where it stands. Speeds in units a second. The
+   *  level's Spread line (spreadPatch) must also say spin/lift/slide for the game to move it. */
+  z.object({
+    op: z.literal('table_motion'), tableId: tableId.optional(),
+    spin: z.object({ on: z.boolean(), speed: num(-360, 360).default(20) }).optional(),
+    lift: z.object({ on: z.boolean(), height: num(0.2, 3.1).default(1.8), speed: num(0.1, 10).default(0.8) }).optional(),
+    slide: z.object({ on: z.boolean(), half: num(0.2, 8).default(1.3), speed: num(0.1, 10).default(1) }).optional(),
+  }),
   /** A new table (with every field given; the others at rest). */
   z.object({ op: z.literal('add_table'), tableId, set: tableFields.required({ pos: true, dim: true }) }),
   /** A table goes, and the pieces on it. */
@@ -118,6 +128,9 @@ const levelJson = z.string().max(400_000).transform((text, ctx) => {
 export const patchBody = z.object({
   ops: z.array(opSchema).max(MAX_OPS).optional(),
   spread: spreadSchema.nullable().optional(),
+  /** Only these fields of the level's movement and obstacles changed; the rest stay as each level has them now (its own
+   *  change, else the game's Spread.txt). For many levels at once: "a hammer on all of them" keeps each one's table. */
+  spreadPatch: spreadSchema.partial().optional(),
   json: levelJson.nullable().optional(),
   test: z.boolean().default(false),
   note: z.string().trim().max(300).default(''),
@@ -171,14 +184,21 @@ export interface StoredPatch {
 }
 
 /** A patch as written: what the body says, over what was there (for append). */
-export function merged(was: StoredPatch | null, body: PatchBody, mode: 'set' | 'append', file: number, version: number): StoredPatch {
-  if (mode === 'set' || !was) {
-    return { file, ops: body.ops ?? [], spread: body.spread ?? null, json: body.json ?? null, test: body.test, note: body.note, version };
+export function merged(was: StoredPatch | null, body: PatchBody, mode: 'set' | 'append', file: number, version: number,
+  own?: (file: number) => LevelSpread): StoredPatch {
+  const fresh = mode === 'set' || !was;
+  let spread = fresh ? body.spread ?? null : body.spread === undefined ? was.spread : body.spread;
+  if (body.spreadPatch && Object.keys(body.spreadPatch).length) {
+    const base = spread ?? (own ? own(file) : spreadSchema.parse({}));
+    spread = { ...base, ...body.spreadPatch };
+  }
+  if (fresh) {
+    return { file, ops: body.ops ?? [], spread, json: body.json ?? null, test: body.test, note: body.note, version };
   }
   return {
     file,
     ops: [...was.ops, ...(body.ops ?? [])].slice(0, MAX_OPS),
-    spread: body.spread === undefined ? was.spread : body.spread,
+    spread,
     json: body.json === undefined ? was.json : body.json,
     test: body.test,
     note: body.note || was.note,

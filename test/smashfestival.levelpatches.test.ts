@@ -99,3 +99,28 @@ test('level patches: the order', () => {
   assert.deepEqual(newOrder(o3, orderBody.parse({ mode: 'replace' })), {});
   assert.deepEqual(newOrder({}, orderBody.parse({ swap: [[10, 11], [10, 11]] })), {}, 'swapped twice: as it was');
 });
+
+test('level patches: table motion in plain terms, and only some obstacle fields changed', () => {
+  const b = patchBody.parse({
+    spreadPatch: { obstacle: 'hammer', spin: true },
+    ops: [{ op: 'table_motion', spin: { on: true, speed: -30 } }, { op: 'table_motion', tableId: 0, slide: { on: true, half: 2 } }],
+  });
+  // Each level keeps its own table movement; only the asked fields change.
+  const m = merged(null, b, 'append', 257, 1, baseSpread);
+  assert.deepEqual(m.spread, { ...baseSpread(257), obstacle: 'hammer', spin: true });
+  const { level } = resolve(257, m.ops, null);
+  const t0 = level.stages[0].tables[0] as Record<string, unknown> & { pos: { x: number } };
+  assert.equal(t0.doRot, true);
+  assert.equal(t0.rotSpd, -30);
+  assert.equal(t0.movH, true);
+  assert.equal(t0.movHMin, t0.pos.x - 2);
+  assert.equal(t0.movV, false, 'a table slides or rises, never both');
+  assert.ok(level.stages[0].tables.every((t) => t.doRot === true), 'no tableId: every table');
+  // A patch given whole replaces, a part merges onto what the patch had.
+  const was = merged(null, patchBody.parse({ spread: { slide: true, obstacle: 'mace' } }), 'set', 5, 1, baseSpread);
+  const next = merged(was, patchBody.parse({ spreadPatch: { obstacle2: 'gears' } }), 'append', 5, 2, baseSpread);
+  assert.equal(next.spread?.obstacle, 'mace');
+  assert.equal(next.spread?.obstacle2, 'gears');
+  assert.equal(next.spread?.slide, true);
+  assert.equal(patchBody.safeParse({ ops: [{ op: 'table_motion', lift: { on: true, height: 9 } }] }).success, false, 'the game rises 3.1 at most');
+});

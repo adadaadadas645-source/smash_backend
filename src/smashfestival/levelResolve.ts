@@ -108,6 +108,25 @@ export function applyOps(level: LevelFile, ops: LevelOp[]): Resolved {
         else Object.assign(t, structuredClone(op.set));
         break;
       }
+      case 'table_motion': {
+        const ts = op.tableId === undefined ? stage.tables : stage.tables.filter((x) => x.id === op.tableId);
+        if (!ts.length) notes.push(`${step}: masa ${op.tableId} yok, atlandı.`);
+        for (const t of ts) {
+          const r = (n: number) => Math.round(n * 100) / 100;
+          if (op.spin) Object.assign(t, { doRot: op.spin.on, rotSpd: op.spin.on ? op.spin.speed : 0 });
+          if (op.lift) Object.assign(t, op.lift.on ? { movV: true, movVMin: 0, movVMax: op.lift.height, dirV: 1, movSpdV: op.lift.speed } : { movV: false });
+          if (op.slide) {
+            Object.assign(t, op.slide.on
+              ? { movH: true, movHMin: r(t.pos.x - op.slide.half), movHMax: r(t.pos.x + op.slide.half), dirH: 1, movSpdH: op.slide.speed }
+              : { movH: false });
+          }
+          // The game moves a table one way only (BSTable: a lift tube cannot follow a slide): the one asked for last wins.
+          if (op.lift?.on && op.slide?.on) notes.push(`${step}: masa ${t.id} hem kaysın hem inip kalksın olmaz; kayma kaldı.`);
+          if (op.lift?.on && !op.slide?.on && t.movH) { t.movH = false; notes.push(`${step}: masa ${t.id} artık kaymıyor, inip kalkıyor.`); }
+          if (op.slide?.on && t.movV) { t.movV = false; if (!op.lift?.on) notes.push(`${step}: masa ${t.id} artık inip kalkmıyor, kayıyor.`); }
+        }
+        break;
+      }
       case 'add_table':
         if (stage.tables.some((x) => x.id === op.tableId)) notes.push(`${step}: masa ${op.tableId} zaten var, alanları değiştirildi.`);
         stage.tables = stage.tables.filter((x) => x.id !== op.tableId);
